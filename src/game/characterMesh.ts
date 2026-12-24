@@ -233,6 +233,28 @@ export class CharacterRig {
     this.bodyPivot.add(this.modelGroup);
     this.root.add(this.bodyPivot);
 
+    // Soft ground-conforming contact shadow decal so characters stay grounded even on Low/Medium shadows!
+    const csCanvas = document.createElement('canvas');
+    csCanvas.width = 64;
+    csCanvas.height = 64;
+    const csCtx = csCanvas.getContext('2d');
+    if (csCtx) {
+      const grad = csCtx.createRadialGradient(32, 32, 4, 32, 32, 30);
+      grad.addColorStop(0, 'rgba(0,0,0,0.48)');
+      grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.0)');
+      csCtx.fillStyle = grad;
+      csCtx.fillRect(0, 0, 64, 64);
+    }
+    const csTex = new THREE.CanvasTexture(csCanvas);
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.15, 1.15),
+      new THREE.MeshBasicMaterial({ map: csTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.03;
+    this.root.add(contactShadow);
+
     this.weaponAnchor = new THREE.Group();
     this.weaponAnchor.visible = false;
     this.root.add(this.weaponAnchor);

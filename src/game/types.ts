@@ -28,7 +28,7 @@ export type Stance = 'stand' | 'crouch' | 'prone';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 
 export type WeatherMode =
   | 'clear'

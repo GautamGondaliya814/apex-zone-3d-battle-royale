@@ -18,6 +18,7 @@ import { LeaderboardScope, MatchType } from './netClient';
 import { ReplayCameraMode, ReplayRecord } from './replaySystem';
 import { MAP_DEFS, MapId, getMapDef } from './maps';
 import { ATTACHMENT_CATALOG, WEAPON_COMPAT } from './attachments';
+import { LiveEventConfig } from './worldEvents';
 import { getRiverCenterX, getRiverHalfWidth, getTerrainHeight } from './terrain';
 
 function formatTime(sec: number): string {
@@ -28,9 +29,10 @@ function formatTime(sec: number): string {
 }
 
 export class GameUI {
-  private modal: 'none' | 'settings' | 'characters' | 'controls' | 'lobby' | 'missions' | 'profile' | 'friends' | 'leaderboard' | 'season' | 'report' | 'admin' | 'security' | 'confirm_leave' | 'replays' | 'maps' | 'custom_match' | 'tournaments' = 'none';
+  private modal: 'none' | 'settings' | 'characters' | 'controls' | 'lobby' | 'missions' | 'profile' | 'friends' | 'leaderboard' | 'season' | 'report' | 'admin' | 'security' | 'events' | 'confirm_leave' | 'replays' | 'maps' | 'custom_match' | 'tournaments' = 'none';
   private securityTab: 'account' | 'sessions' | '2fa' | 'recovery' | 'appeal' = 'account';
-  private adminTab: 'overview' | 'logs' | 'sessions' | 'appeals' | 'backups' = 'overview';
+  private adminTab: 'overview' | 'logs' | 'sessions' | 'appeals' | 'backups' | 'events' = 'overview';
+  private eventsTab: 'active' | 'seasonal' | 'history' = 'active';
   private tournamentTab: 'browse' | 'create' | 'detail' = 'browse';
   private rewardsTab: 'missions' | 'daily' | 'cosmetics' = 'missions';
   private serverUrlDraft = 'ws://localhost:8081';
@@ -373,6 +375,7 @@ export class GameUI {
               <button class="btn" id="btn-lobby" style="padding:8px 10px;font-size:13px;">ONLINE LOBBY</button>
               <button class="btn" id="btn-custom-match" style="padding:8px 10px;font-size:13px;border-color:#a855f7;">CUSTOM MATCH</button>
               <button class="btn" id="btn-tournaments" style="padding:8px 10px;font-size:13px;border-color:#fbbf24;">TOURNAMENTS</button>
+              <button class="btn" id="btn-events" style="padding:8px 10px;font-size:13px;border-color:#22c55e;">EVENTS ${snap.liveEvents.active.length > 0 ? `<b style="color:#4ade80;">(${snap.liveEvents.active.length})</b>` : ''}</button>
               <button class="btn" id="btn-replays" style="padding:8px 10px;font-size:13px;">REPLAYS (${snap.savedReplays.length})</button>
               <button class="btn" id="btn-settings" style="padding:8px 10px;font-size:13px;">SETTINGS</button>
             </div>
@@ -405,6 +408,7 @@ export class GameUI {
       ${this.modal === 'report' ? this.reportModalHtml(snap) : ''}
       ${this.modal === 'admin' ? this.adminModalHtml(snap) : ''}
       ${this.modal === 'security' ? this.securityModalHtml(snap) : ''}
+      ${this.modal === 'events' ? this.eventsModalHtml(snap) : ''}
       ${this.modal === 'replays' ? this.replaysModalHtml(snap) : ''}
       ${this.modal === 'maps' ? this.mapsModalHtml(snap) : ''}
       ${this.modal === 'custom_match' ? this.customMatchModalHtml(snap) : ''}
@@ -927,10 +931,77 @@ export class GameUI {
     `;
   }
 
+  private eventsModalHtml(snap: HudSnapshot): string {
+    const le = snap.liveEvents;
+    const now = Date.now();
+    return `
+      <div class="modal-backdrop">
+        <div class="modal-card" style="width:min(780px,96vw);max-height:90vh;overflow-y:auto;">
+          <div class="modal-header">
+            <div>
+              <div class="modal-title">LIVE &amp; WORLD EVENTS</div>
+              <div style="font-size:11px;color:#94a3b8;letter-spacing:0.1em;">
+                EVENT POINTS: <b style="color:#fbbf24;">${le.eventPoints}</b>
+                ${le.eventBadges.length > 0 ? ` • BADGES: <b style="color:#4ade80;">${le.eventBadges.join(', ')}</b>` : ''}
+              </div>
+            </div>
+            <button class="btn" style="padding:6px 14px;font-size:14px;" id="btn-close-modal">CLOSE</button>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+            <button class="btn ${this.eventsTab === 'active' ? 'btn-primary' : ''}" data-evtab="active" style="padding:5px 12px;font-size:11px;">ACTIVE (${le.active.length})</button>
+            <button class="btn ${this.eventsTab === 'seasonal' ? 'btn-primary' : ''}" data-evtab="seasonal" style="padding:5px 12px;font-size:11px;">SEASONAL &amp; SCHEDULE (${le.configs.length})</button>
+            <button class="btn ${this.eventsTab === 'history' ? 'btn-primary' : ''}" data-evtab="history" style="padding:5px 12px;font-size:11px;">HISTORY (${le.history.length})</button>
+            <button class="btn" id="btn-ev-refresh" style="padding:5px 10px;font-size:11px;">REFRESH</button>
+          </div>
+          ${this.eventsTab === 'active' ? `
+            ${le.active.map((ev) => {
+              const remSec = Math.max(0, Math.round((ev.expiresAt - now) / 1000));
+              return `
+                <div style="padding:10px;background:rgba(15,23,42,0.82);border-left:4px solid ${ev.color};margin-bottom:8px;font-size:12px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <b style="color:${ev.color};">${ev.title}</b>
+                    <span style="font-size:11px;color:#fde68a;">⏱ ${remSec}s LEFT • (${ev.x}, ${ev.z})</span>
+                  </div>
+                  <div style="color:#cbd5e1;margin-top:4px;">${ev.description}</div>
+                  <div style="font-size:11px;color:#94a3b8;margin-top:4px;">
+                    Objective: <b>${ev.objective}</b> • Reward: <b style="color:#fbbf24;">+${ev.reward.xp} XP • +${ev.reward.eventPoints} EP • +${ev.reward.bp} BP</b>
+                  </div>
+                </div>
+              `;
+            }).join('') || '<div style="padding:14px;background:rgba(15,23,42,0.65);font-size:12px;color:#94a3b8;">No active in-match events right now. Dynamic events spawn automatically during Battle Royale matches (~24–28s after drop).</div>'}
+          ` : ''}
+          ${this.eventsTab === 'seasonal' ? `
+            ${le.configs.map((cfg) => `
+              <div style="padding:10px;background:rgba(15,23,42,0.78);border:1px solid ${cfg.enabled ? 'rgba(56,189,248,0.35)' : 'rgba(148,163,184,0.2)'};margin-bottom:8px;font-size:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <b>${cfg.name} <span style="font-size:10px;color:#94a3b8;">[${cfg.seasonTheme.toUpperCase()} • ${cfg.type.toUpperCase()}]</span></b>
+                  <span style="font-size:10px;padding:2px 6px;background:${cfg.enabled ? 'rgba(34,197,94,0.22)' : 'rgba(239,68,68,0.22)'};color:${cfg.enabled ? '#4ade80' : '#f87171'};">${cfg.enabled ? 'ACTIVE' : 'DISABLED'}</span>
+                </div>
+                <div style="color:#cbd5e1;margin-top:4px;">${cfg.description}</div>
+                <div style="font-size:11px;color:#94a3b8;margin-top:4px;">
+                  Maps: ${cfg.mapIds.join(', ')} • Reward: <b style="color:#fbbf24;">+${cfg.reward.xp} XP • +${cfg.reward.eventPoints} EP • +${cfg.reward.bp} BP</b> ${cfg.reward.badge ? `• Badge: <b>${cfg.reward.badge}</b>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          ` : ''}
+          ${this.eventsTab === 'history' ? `
+            ${le.history.map((h) => `
+              <div style="display:flex;justify-content:space-between;padding:6px 10px;background:rgba(15,23,42,0.7);margin-bottom:4px;font-size:12px;">
+                <span><b>${h.title}</b> <span style="color:#64748b;">(${h.type})</span></span>
+                <span style="color:#fbbf24;">+${h.rewardXp} XP • +${h.rewardPoints} EP • +${h.rewardBp} BP</span>
+              </div>
+            `).join('') || '<div style="font-size:12px;color:#94a3b8;">No completed events recorded yet.</div>'}
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
   private adminModalHtml(snap: HudSnapshot): string {
     const ov = snap.netAdminOverview;
-    const tabs: Array<['overview' | 'logs' | 'sessions' | 'appeals' | 'backups', string]> = [
+    const tabs: Array<['overview' | 'logs' | 'sessions' | 'appeals' | 'backups' | 'events', string]> = [
       ['overview', 'OVERVIEW & ROOMS'],
+      ['events', `EVENTS (${ov?.liveEvents?.length ?? 0})`],
       ['logs', `SECURITY LOGS (${ov?.securityLogs?.length ?? 0})`],
       ['sessions', `SESSIONS (${ov?.activeSessions?.length ?? 0})`],
       ['appeals', `APPEALS (${ov?.appeals?.length ?? 0})`],
@@ -1040,6 +1111,34 @@ export class GameUI {
                 </div>
               `).join('') || '<div style="font-size:12px;color:#94a3b8;">No appeals submitted.</div>'}
             ` : ''}
+            ${this.adminTab === 'events' ? `
+              <div style="padding:8px;background:rgba(15,23,42,0.82);border:1px solid rgba(56,189,248,0.28);margin-bottom:10px;font-size:11px;">
+                <div style="color:#38bdf8;font-weight:700;margin-bottom:6px;">CREATE / SCHEDULE LIVE EVENT</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                  <input type="text" id="adm-ev-name" placeholder="Event Name" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 7px;" />
+                  <select id="adm-ev-type" style="background:#0f172a;color:#fff;border:1px solid #475569;padding:5px 7px;">
+                    <option value="supply_drop">Supply Drop</option>
+                    <option value="special_loot_zone">Special Loot Zone</option>
+                    <option value="military_convoy">Military Convoy</option>
+                    <option value="treasure_cache">Treasure Cache</option>
+                    <option value="high_risk_zone">High-Risk Combat Zone</option>
+                    <option value="emergency_supply">Emergency Supply</option>
+                    <option value="vehicle_spawn">Vehicle Supply Drop</option>
+                  </select>
+                  <button class="btn btn-primary" id="btn-adm-ev-create">SAVE EVENT</button>
+                </div>
+              </div>
+              ${(ov?.liveEvents || []).map((ev) => `
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:rgba(15,23,42,0.74);margin-top:4px;font-size:11px;gap:6px;flex-wrap:wrap;">
+                  <span><b>${ev.name}</b> • ${ev.type} • [${ev.enabled ? 'ON' : 'OFF'}] • +${ev.reward.xp}XP/+${ev.reward.eventPoints}EP</span>
+                  <span style="display:flex;gap:4px;">
+                    <button class="btn btn-primary" style="padding:2px 7px;font-size:10px;" data-admevtrig="${ev.id}:${ev.type}">TRIGGER LIVE</button>
+                    <button class="btn" style="padding:2px 7px;font-size:10px;" data-admevtog="${ev.id}:${ev.enabled ? '0' : '1'}">${ev.enabled ? 'DISABLE' : 'ENABLE'}</button>
+                    <button class="btn btn-danger" style="padding:2px 7px;font-size:10px;" data-admevdel="${ev.id}">DEL</button>
+                  </span>
+                </div>
+              `).join('') || '<div style="font-size:12px;color:#94a3b8;">No events configured.</div>'}
+            ` : ''}
             ${this.adminTab === 'backups' ? `
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                 <span style="font-size:12px;color:#38bdf8;font-weight:700;">VERIFIED ATOMIC DATABASE BACKUPS (0600 • SHA-256)</span>
@@ -1093,6 +1192,7 @@ export class GameUI {
                   <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Medium (Balanced)</option>
                   <option value="high" ${s.quality === 'high' ? 'selected' : ''}>High (2K Shadows)</option>
                   <option value="ultra" ${s.quality === 'ultra' ? 'selected' : ''}>Ultra (4K Shadows)</option>
+                  <option value="custom" ${s.quality === 'custom' ? 'selected' : ''}>Custom</option>
                 </select>
               </div>
               <div class="field">
@@ -1842,6 +1942,38 @@ export class GameUI {
     this.root.querySelector('#btn-open-admin')?.addEventListener('click', () => {
       this.modal = 'admin';
       if (this.lastSnap) this.renderMenu(this.lastSnap);
+    });
+    this.root.querySelector('#btn-events')?.addEventListener('click', () => {
+      this.modal = 'events';
+      this.engine.requestLiveEvents();
+      if (this.lastSnap) this.renderMenu(this.lastSnap);
+    });
+    this.root.querySelector('#btn-ev-refresh')?.addEventListener('click', () => this.engine.requestLiveEvents());
+    this.root.querySelectorAll('[data-evtab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.eventsTab = (el as HTMLElement).dataset.evtab as typeof this.eventsTab;
+        if (this.lastSnap) this.renderMenu(this.lastSnap);
+      });
+    });
+    this.root.querySelector('#btn-adm-ev-create')?.addEventListener('click', () => {
+      const name = (this.root.querySelector('#adm-ev-name') as HTMLInputElement)?.value.trim() || 'SPECIAL LIVE EVENT';
+      const type = (this.root.querySelector('#adm-ev-type') as HTMLSelectElement)?.value || 'supply_drop';
+      this.engine.adminUpsertEvent({ name, type: type as LiveEventConfig['type'], enabled: true });
+    });
+    this.root.querySelectorAll('[data-admevtrig]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const [id, evType] = (el as HTMLElement).dataset.admevtrig!.split(':');
+        this.engine.adminTriggerEvent(id, evType);
+      });
+    });
+    this.root.querySelectorAll('[data-admevtog]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const [id, en] = (el as HTMLElement).dataset.admevtog!.split(':');
+        this.engine.adminToggleEvent(id, en === '1');
+      });
+    });
+    this.root.querySelectorAll('[data-admevdel]').forEach((el) => {
+      el.addEventListener('click', () => this.engine.adminDeleteEvent((el as HTMLElement).dataset.admevdel!));
     });
     this.root.querySelectorAll('#btn-open-security').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2625,7 +2757,7 @@ export class GameUI {
           </div>
         ` : ''}
 
-        ${snap.toast ? `<div class="toast-banner">${snap.toast}</div>` : ''}
+        ${snap.toast ? `<div class="toast-banner" ${snap.isTraining ? 'style="top:72px;left:58%;max-width:44vw;font-size:12px;"' : ''}>${snap.toast}</div>` : ''}
 
         ${snap.isScopedSniper ? `
           <div class="scope-overlay">
@@ -3269,6 +3401,30 @@ export class GameUI {
         ctx.arc(plx, ply, zoomed ? 4 : 6, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Active Dynamic World Event zone rings & markers on map
+    for (const ev of snap.liveEvents.active) {
+      const [ex, ey] = toCanvas(ev.x, ev.z);
+      const rPx = Math.max(6, (ev.radius / (WORLD_HALF * 2)) * w * (zoomed ? 2.4 : 1));
+      ctx.save();
+      ctx.strokeStyle = ev.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(ex, ey, rPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ev.color;
+      ctx.globalAlpha = 0.22;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (!zoomed) {
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(ev.type === 'high_risk_zone' ? 'RED ZONE' : ev.title.split(' ')[0], ex - 18, ey - rPx - 4);
+      }
+      ctx.restore();
     }
 
     // Vehicles, Airdrop & Gunshot pings

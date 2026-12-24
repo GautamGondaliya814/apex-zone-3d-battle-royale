@@ -159,7 +159,7 @@ export class TrainingGroundManager {
     }
     const baseY = Math.min(24, maxH + 1.4);
     this.origin.y = baseY;
-    this.spawnPoint.set(ox, baseY, oz + 52);
+    this.spawnPoint.set(ox, baseY, oz + 46.5);
 
     const concMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
     const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2f3640, roughness: 0.95 });
@@ -189,15 +189,15 @@ export class TrainingGroundManager {
       this.group.add(c);
     }
 
-    // Firing line pavilion / weapon testing building (open-front concrete shelter!)
+    // Firing line pavilion / weapon testing building (open-sky shelter pushed behind spawn!)
     const pavilionBackY = baseY + 2.2;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(56, 0.45, 11), wallMat);
-    roof.position.set(ox, baseY + 4.2, oz + 54);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(56, 0.45, 9), wallMat);
+    roof.position.set(ox, baseY + 5.6, oz + 58.5);
     roof.castShadow = true;
     this.group.add(roof);
-    for (let i = -24; i <= 24; i += 12) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.6, 4.2, 0.6), accentMat);
-      pillar.position.set(ox + i, baseY + 2.1, oz + 49);
+    for (const i of [-24, -12, 12, 24]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.6, 0.55), accentMat);
+      pillar.position.set(ox + i, baseY + 2.8, oz + 54.5);
       this.group.add(pillar);
     }
     // Firing benches

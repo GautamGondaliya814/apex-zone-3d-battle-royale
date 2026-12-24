@@ -28,6 +28,7 @@ const CinematicGradeShader = {
     uVignette: { value: 0.2 },
     uWarmth: { value: 0.015 },
     uSharpness: { value: 0.14 },
+    uSunGlow: { value: 0.06 },
     uMenuDof: { value: 0.0 },
     uBlurDir: { value: new THREE.Vector2(0, 0) },
   },
@@ -46,6 +47,7 @@ const CinematicGradeShader = {
     uniform float uVignette;
     uniform float uWarmth;
     uniform float uSharpness;
+    uniform float uSunGlow;
     uniform float uMenuDof;
     uniform vec2 uBlurDir;
     varying vec2 vUv;
@@ -98,6 +100,13 @@ const CinematicGradeShader = {
       col = mix(vec3(luma), col, uSaturation);
       col.r += uWarmth * 0.65;
       col.b -= uWarmth * 0.45;
+
+      // Subtle golden atmospheric sun scatter glow near upper horizon
+      if (uSunGlow > 0.001) {
+        float sunD = length((vUv - vec2(0.76, 0.82)) * vec2(1.0, 1.25));
+        float rays = pow(max(0.0, 1.0 - sunD * 0.92), 2.8) * uSunGlow;
+        col += vec3(1.0, 0.9, 0.72) * rays;
+      }
 
       // Subtle lens vignette
       if (uVignette > 0.001) {
@@ -179,22 +188,27 @@ export class PostProcessingPipeline {
       u.uWarmth.value = 0.045;
       u.uSaturation.value = 1.14;
       u.uContrast.value = 1.08;
+      u.uSunGlow.value = 0.14;
     } else if (weather === 'night') {
       u.uWarmth.value = -0.03;
       u.uSaturation.value = 0.92;
       u.uContrast.value = 1.07;
+      u.uSunGlow.value = 0.0;
     } else if (weather === 'storm' || weather === 'light_rain' || weather === 'fog') {
       u.uWarmth.value = -0.018;
       u.uSaturation.value = 0.94;
       u.uContrast.value = 1.05;
+      u.uSunGlow.value = 0.0;
     } else if (weather === 'sandstorm') {
       u.uWarmth.value = 0.05;
       u.uSaturation.value = 1.05;
       u.uContrast.value = 1.04;
+      u.uSunGlow.value = 0.08;
     } else {
       u.uWarmth.value = 0.014;
       u.uSaturation.value = this.config.saturation;
       u.uContrast.value = this.config.contrast;
+      u.uSunGlow.value = weather === 'overcast' || weather === 'heavy_rain' ? 0.0 : 0.055;
     }
   }
 

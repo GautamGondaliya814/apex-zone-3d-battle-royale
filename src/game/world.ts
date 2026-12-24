@@ -348,7 +348,40 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   const matShutter = new THREE.MeshStandardMaterial({ color: 0x3b4e5e, roughness: 0.78 });
   const matStonePlinth = new THREE.MeshStandardMaterial({ map: tex.concrete, color: 0xc2c6ca, bumpMap: tex.concrete, bumpScale: 0.06, roughness: 0.9 });
   const matWarmLamp = new THREE.MeshStandardMaterial({ color: 0xfff0c2, emissive: 0xffc864, emissiveIntensity: 0.85, roughness: 0.2 });
+  const matTowerConcrete = new THREE.MeshStandardMaterial({ map: tex.concrete, color: 0xd0d5db, bumpMap: tex.concrete, bumpScale: 0.04, roughness: 0.86, metalness: 0.04 });
+  const matTowerPlasterBlue = new THREE.MeshStandardMaterial({ map: tex.plaster, color: 0xc0cedb, bumpMap: tex.plaster, bumpScale: 0.03, roughness: 0.86 });
+  const matTowerPlasterWarm = new THREE.MeshStandardMaterial({ map: tex.plaster, color: 0xe2cfb4, bumpMap: tex.plaster, bumpScale: 0.03, roughness: 0.86 });
+  const matTowerBrick = new THREE.MeshStandardMaterial({ map: tex.brick, color: 0xd8c8be, bumpMap: tex.brick, bumpScale: 0.05, roughness: 0.88 });
+  const matSidewalk = new THREE.MeshStandardMaterial({ map: tex.concrete, color: 0xc7ccd1, roughness: 0.92 });
   const matRugHigh = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.96 });
+
+  const makeShopSignTex = (title: string, bg: string, fg: string): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = fg;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.fillStyle = fg;
+    ctx.font = 'bold 46px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, 256, 66);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const SHOP_SIGNS = [
+    { label: 'IRONWORKS MARKET', bg: '#1e3a5f', fg: '#fde68a', awning: 0xb91c1c },
+    { label: 'APEX PHARMACY',    bg: '#065f46', fg: '#f0fdf4', awning: 0x059669 },
+    { label: 'METRO CAFE',       bg: '#3f2e21', fg: '#fed7aa', awning: 0xd97706 },
+    { label: 'TACTICAL GEAR',    bg: '#1f2937', fg: '#38bdf8', awning: 0x334155 },
+  ];
+  let shopSignIdx = 0;
   const matRugMed = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.96 });
   const matRugNorm = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.96 });
 
@@ -630,25 +663,61 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
     lootSpawns.push({ position: new THREE.Vector3(cx, floorY + 0.55, cz - d * 0.35), tier });
   };
 
-  // Helper: Tall City Apartment Building with pilasters, recessed window grids, parapet & rooftop HVAC/water tank
+  // Helper: Tall City Apartment / Commercial Building with properly-tiled PBR facades, pilasters,
+  // ground-floor market storefront + signage, protruding balconies, parapet, HVAC & rooftop water tank
   const buildCityTower = (cx: number, cz: number, w: number, d: number, floors: number) => {
     const baseY = getTerrainHeight(cx, cz);
     const groundH = 4.2;
     const upperH = (floors - 1) * 3.4;
     const floorY = baseY + 0.35;
+    const faceSouth = rng() > 0.45;
 
-    // Enterable ground lobby
-    buildHouse(cx, cz, w, d, groundH, matConcrete, rng() > 0.5 ? 'south' : 'east', 'high');
+    // Enterable ground-floor shop / lobby
+    buildHouse(cx, cz, w, d, groundH, matConcrete, faceSouth ? 'south' : 'east', 'high');
+
+    // Ground-floor market storefront awning + crisp canvas signage board
+    const signDef = SHOP_SIGNS[shopSignIdx % SHOP_SIGNS.length];
+    shopSignIdx++;
+    const awMat = new THREE.MeshStandardMaterial({ color: signDef.awning, roughness: 0.72 });
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.16, 1.9), awMat);
+    const signMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(7.2, w * 0.62), 1.45),
+      new THREE.MeshStandardMaterial({ map: makeShopSignTex(signDef.label, signDef.bg, signDef.fg), roughness: 0.35, emissive: new THREE.Color(signDef.bg), emissiveIntensity: 0.25 })
+    );
+    if (faceSouth) {
+      awning.position.set(cx, floorY + 3.05, cz + d / 2 + 0.9);
+      awning.rotation.x = 0.22;
+      signMesh.position.set(cx, floorY + 4.02, cz + d / 2 + 0.32);
+    } else {
+      awning.position.set(cx + w / 2 + 0.9, floorY + 3.05, cz);
+      awning.rotation.y = Math.PI / 2;
+      awning.rotation.z = -0.22;
+      signMesh.position.set(cx + w / 2 + 0.32, floorY + 4.02, cz);
+      signMesh.rotation.y = Math.PI / 2;
+    }
+    awning.castShadow = true;
+    group.add(awning, signMesh);
 
     if (upperH > 0) {
-      const mat = rng() > 0.5 ? matPlasterBlue : matConcrete;
+      const towerMats = [matTowerConcrete, matTowerPlasterBlue, matTowerPlasterWarm, matTowerBrick];
+      const mat = towerMats[shopSignIdx % towerMats.length];
       const topY = floorY + groundH + upperH + 0.35;
       addSolidBox(w, upperH, d, cx, floorY + groundH + upperH / 2 + 0.35, cz, mat, true, 'building');
 
-      // Recessed architectural floor bands & individual windows with mullions
+      // Architectural corner pilasters for sharp realistic silhouettes
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(0.65, upperH + 0.4, 0.65), matStonePlinth);
+          pil.position.set(cx + sx * (w / 2 - 0.12), floorY + groundH + upperH / 2 + 0.35, cz + sz * (d / 2 - 0.12));
+          pil.castShadow = true;
+          group.add(pil);
+        }
+      }
+
+      // Recessed architectural floor bands, windows & protruding steel-railed balconies
       for (let f = 0; f < floors - 1; f++) {
         const wy = floorY + groundH + 2.0 + f * 3.4;
-        const ledge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.22, d + 0.45), matStonePlinth);
+        const ledge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.48, 0.24, d + 0.48), matStonePlinth);
         ledge.position.set(cx, wy - 0.95, cz);
         group.add(ledge);
         for (const ox of [-w * 0.28, 0, w * 0.28]) {
@@ -659,17 +728,38 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
           addWindowDetail(cx + w / 2 + 0.08, wy, cz + oz, Math.PI / 2);
           addWindowDetail(cx - w / 2 - 0.08, wy, cz + oz, -Math.PI / 2);
         }
+        // Protruding front balcony with slab + steel handrail on alternate floors
+        if (f % 2 === 0) {
+          const balSlab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.18, 1.35), matStonePlinth);
+          const balRail = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.92, 0.08), matDarkMetal);
+          balSlab.castShadow = true;
+          if (faceSouth) {
+            balSlab.position.set(cx + (f === 0 ? -w * 0.22 : w * 0.22), wy - 0.85, cz + d / 2 + 0.68);
+            balRail.position.set(balSlab.position.x, wy - 0.35, cz + d / 2 + 1.32);
+          } else {
+            balSlab.position.set(cx + w / 2 + 0.68, wy - 0.85, cz);
+            balSlab.rotation.y = Math.PI / 2;
+            balRail.position.set(cx + w / 2 + 1.32, wy - 0.35, cz);
+            balRail.rotation.y = Math.PI / 2;
+          }
+          group.add(balSlab, balRail);
+        }
       }
 
-      // Rooftop parapet trim + HVAC unit + rooftop antenna
-      const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.55, 0.65, d + 0.55), matStonePlinth);
-      parapet.position.set(cx, topY + 0.25, cz);
+      // Rooftop parapet trim + HVAC unit + rooftop water tank + antenna
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.62, 0.72, d + 0.62), matStonePlinth);
+      parapet.position.set(cx, topY + 0.28, cz);
       const hvac = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.35, 2.0), matMetal);
       hvac.position.set(cx - w * 0.22, topY + 1.15, cz - d * 0.18);
       hvac.castShadow = true;
-      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 4.8, 6), matDarkMetal);
-      ant.position.set(cx + w * 0.28, topY + 2.75, cz + d * 0.22);
-      group.add(parapet, hvac, ant);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.1, 12), matDarkMetal);
+      tank.position.set(cx + w * 0.22, topY + 2.2, cz - d * 0.18);
+      tank.castShadow = true;
+      const tankBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 1.9), matDarkMetal);
+      tankBase.position.set(cx + w * 0.22, topY + 0.75, cz - d * 0.18);
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 5.2, 6), matDarkMetal);
+      ant.position.set(cx + w * 0.28, topY + 2.95, cz + d * 0.22);
+      group.add(parapet, hvac, tankBase, tank, ant);
     }
   };
 
@@ -772,6 +862,84 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   // City street cover crates
   addSolidBox(2.2, 1.2, 1.1, -18, getTerrainHeight(-18, -16) + 0.6, -16, matCrate, true, 'crate');
   addSolidBox(2.2, 1.2, 1.1, -10, getTerrainHeight(-10, -24) + 0.6, -24, matCrate, true, 'crate');
+
+  // --- IRONWORKS CITY STREETSCAPE: Sidewalks, Crosswalks, Street Lights & Market Stalls ---
+  const streetLampGeo = new THREE.CylinderGeometry(0.11, 0.15, 6.2, 6);
+  const lampHeadGeo = new THREE.BoxGeometry(1.1, 0.18, 0.42);
+  const addStreetLight = (lx: number, lz: number, armDirX: number) => {
+    const ly = getTerrainHeight(lx, lz);
+    const pole = new THREE.Mesh(streetLampGeo, matDarkMetal);
+    pole.position.set(lx, ly + 3.1, lz);
+    pole.castShadow = true;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.12), matDarkMetal);
+    arm.position.set(lx + armDirX * 0.8, ly + 6.1, lz);
+    const bulb = new THREE.Mesh(lampHeadGeo, matWarmLamp);
+    bulb.position.set(lx + armDirX * 1.45, ly + 5.95, lz);
+    group.add(pole, arm, bulb);
+  };
+  for (const lz of [-30, -14, 14, 30]) {
+    addStreetLight(-7.2, lz, 1);
+    addStreetLight(7.2, lz, -1);
+  }
+  // Raised concrete sidewalks flanking the central city avenue
+  for (const sx of [-7.5, 7.5]) {
+    for (const sz of [-20, 20]) {
+      const sy = getTerrainHeight(sx, sz);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.24, 24), matSidewalk);
+      curb.position.set(sx, sy + 0.1, sz);
+      curb.receiveShadow = true;
+      group.add(curb);
+    }
+  }
+  // Painted zebra crosswalk stripes at main city intersection
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xe5e7eb, polygonOffset: true, polygonOffsetFactor: -2 });
+  for (let i = -3; i <= 3; i++) {
+    const stripeZ = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 3.2), stripeMat);
+    stripeZ.rotation.x = -Math.PI / 2;
+    stripeZ.position.set(i * 1.35, getTerrainHeight(i * 1.35, -8.5) + 0.08, -8.5);
+    group.add(stripeZ);
+    const stripeZ2 = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 3.2), stripeMat);
+    stripeZ2.rotation.x = -Math.PI / 2;
+    stripeZ2.position.set(i * 1.35, getTerrainHeight(i * 1.35, 8.5) + 0.08, 8.5);
+    group.add(stripeZ2);
+  }
+  // Open-Air Market Square Stalls (canopy + wooden counter + cargo crate!)
+  const stallDefs = [
+    { x: -16, z: 10, color: 0xdc2626, rot: 0 },
+    { x: -10, z: 10, color: 0x0284c7, rot: 0 },
+    { x: 14,  z: -24, color: 0xd97706, rot: Math.PI / 2 },
+    { x: 14,  z: -18, color: 0x16a34a, rot: Math.PI / 2 },
+  ];
+  for (const st of stallDefs) {
+    const sy = getTerrainHeight(st.x, st.z);
+    const sg = new THREE.Group();
+    sg.position.set(st.x, sy, st.z);
+    sg.rotation.y = st.rot;
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.95, 1.35), matWood);
+    counter.position.y = 0.48;
+    counter.castShadow = true;
+    counter.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.16, 2.3), new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.78 }));
+    roof.position.y = 2.65;
+    roof.rotation.x = 0.12;
+    roof.castShadow = true;
+    for (const px of [-1.85, 1.85]) {
+      for (const pz of [-0.95, 0.95]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.12), matDarkMetal);
+        post.position.set(px, 1.3, pz);
+        sg.add(post);
+      }
+    }
+    sg.add(counter, roof);
+    group.add(sg);
+    collision.addAABB({
+      minX: st.x - 1.9, maxX: st.x + 1.9,
+      minY: sy, maxY: sy + 1.0,
+      minZ: st.z - 0.85, maxZ: st.z + 0.85,
+      walkable: false, tag: 'crate',
+    });
+    lootSpawns.push({ position: new THREE.Vector3(st.x, sy + 1.15, st.z), tier: 'medium' });
+  }
   vehicleSpawns.push({ pos: new THREE.Vector3(-18, getTerrainHeight(-18, -2) + 0.5, -2), yaw: 0, type: 'car' });
   vehicleSpawns.push({ pos: new THREE.Vector3(16, getTerrainHeight(16, 2) + 0.5, 2), yaw: Math.PI / 2, type: 'motorcycle' });
 
@@ -1410,6 +1578,11 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   const pbrBindings: PbrBinding[] = [
     { material: terrainMat, textureName: 'aerial_grass_rock', repeatX: 64, repeatY: 64, normalScale: 1.15, keepColor: true, roughnessOverride: 0.96 },
     { material: matConcrete, textureName: 'concrete_wall_003', repeatX: 2, repeatY: 2, normalScale: 1.05 },
+    { material: matTowerConcrete, textureName: 'concrete_wall_003', repeatX: 4, repeatY: 5, normalScale: 1.15 },
+    { material: matTowerPlasterBlue, textureName: 'plastered_wall_02', repeatX: 4, repeatY: 5, normalScale: 1.0 },
+    { material: matTowerPlasterWarm, textureName: 'plastered_wall_02', repeatX: 4, repeatY: 5, normalScale: 1.0 },
+    { material: matTowerBrick, textureName: 'red_brick', repeatX: 4, repeatY: 5, normalScale: 1.35 },
+    { material: matSidewalk, textureName: 'concrete_wall_003', repeatX: 2, repeatY: 6, normalScale: 0.9 },
     { material: matStonePlinth, textureName: 'concrete_wall_003', repeatX: 2, repeatY: 1, normalScale: 1.15 },
     { material: matBrick, textureName: 'red_brick', repeatX: 2, repeatY: 2, normalScale: 1.3 },
     { material: matPlaster, textureName: 'plastered_wall_02', repeatX: 2, repeatY: 2, normalScale: 0.95 },

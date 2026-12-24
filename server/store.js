@@ -19,6 +19,10 @@ import {
   xpForSeasonLevel,
 } from './progression.js';
 import {
+  makeDefaultEventConfigs,
+  sanitizeEventConfig,
+} from './events.js';
+import {
   LoginAttemptGuard,
   SECURITY_CONSTANTS,
   buildOtpAuthUri,
@@ -73,6 +77,7 @@ function makeFreshDb(now = Date.now()) {
     incidents: [],
     reports: [],
     tournaments: [],
+    liveEvents: makeDefaultEventConfigs(now),
   };
 }
 
@@ -101,6 +106,9 @@ export class GameStore {
           parsed.incidents ||= [];
           parsed.reports ||= [];
           parsed.tournaments ||= [];
+          if (!Array.isArray(parsed.liveEvents) || parsed.liveEvents.length === 0) {
+            parsed.liveEvents = makeDefaultEventConfigs();
+          }
           return parsed;
         }
       }
@@ -402,7 +410,46 @@ export class GameStore {
       email: acc.email || '',
       emailVerified: !!acc.emailVerified,
       totpEnabled: !!acc.totpEnabled,
+      eventPoints: acc.eventPoints || 0,
+      eventBadges: [...(acc.eventBadges || [])],
+      completedEventHistory: [...(acc.completedEventHistory || [])].slice(0, 20),
     };
+  }
+
+  // --- LIVE EVENTS CRUD (Admin-controlled & persisted) ---
+  getLiveEvents() {
+    if (!Array.isArray(this.data.liveEvents) || this.data.liveEvents.length === 0) {
+      this.data.liveEvents = makeDefaultEventConfigs();
+    }
+    return this.data.liveEvents;
+  }
+
+  upsertLiveEvent(raw) {
+    const list = this.getLiveEvents();
+    const existingIdx = raw?.id ? list.findIndex((e) => e.id === raw.id) : -1;
+    const cfg = sanitizeEventConfig(raw, existingIdx >= 0 ? list[existingIdx].id : '');
+    if (existingIdx >= 0) list[existingIdx] = cfg;
+    else list.unshift(cfg);
+    this.saveNow();
+    return cfg;
+  }
+
+  toggleLiveEvent(eventId, enabled) {
+    const cfg = this.getLiveEvents().find((e) => e.id === eventId);
+    if (!cfg) return { ok: false, error: 'Event not found.' };
+    cfg.enabled = !!enabled;
+    cfg.updatedAt = Date.now();
+    this.saveNow();
+    return { ok: true, event: cfg };
+  }
+
+  deleteLiveEvent(eventId) {
+    const list = this.getLiveEvents();
+    const idx = list.findIndex((e) => e.id === eventId);
+    if (idx < 0) return { ok: false, error: 'Event not found.' };
+    const [removed] = list.splice(idx, 1);
+    this.saveNow();
+    return { ok: true, removed };
   }
 
   // --- SECURITY AUDIT LOGGING ---

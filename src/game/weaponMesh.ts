@@ -378,26 +378,46 @@ function buildMuzzleFlash(scale: number): THREE.Group {
   g.visible = false;
   if (scale <= 0) return g;
 
-  const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6, transparent: true, opacity: 0.96, depthWrite: false });
-  const outerMat = new THREE.MeshBasicMaterial({ color: 0xffa630, transparent: true, opacity: 0.85, depthWrite: false });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbe6,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: 0xff9b26,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.068 * scale, 0.34 * scale, 7), outerMat);
+  // Tapered forward ballistic flame jet
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.052 * scale, 0.36 * scale, 7), outerMat);
   cone.rotation.x = -Math.PI / 2;
-  cone.position.z = -0.15 * scale;
+  cone.position.z = -0.17 * scale;
   g.add(cone);
 
-  const inner = new THREE.Mesh(new THREE.ConeGeometry(0.036 * scale, 0.18 * scale, 6), coreMat);
+  const inner = new THREE.Mesh(new THREE.ConeGeometry(0.026 * scale, 0.19 * scale, 6), coreMat);
   inner.rotation.x = -Math.PI / 2;
-  inner.position.z = -0.07 * scale;
+  inner.position.z = -0.08 * scale;
   g.add(inner);
 
-  // 4-petal cross muzzle star
-  const petalGeo = new THREE.ConeGeometry(0.026 * scale, 0.17 * scale, 5);
-  for (let i = 0; i < 4; i++) {
-    const p = new THREE.Mesh(petalGeo, outerMat);
-    p.rotation.z = (i * Math.PI) / 2;
-    const rad = 0.07 * scale;
-    p.position.set(Math.sin((i * Math.PI) / 2) * rad, Math.cos((i * Math.PI) / 2) * rad, -0.02);
+  // White-hot barrel exit spark bulb
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.028 * scale, 6, 5), coreMat);
+  bulb.position.z = -0.02 * scale;
+  g.add(bulb);
+
+  // 6-petal asymmetric muzzle brake gas vents
+  const petalGeo = new THREE.ConeGeometry(0.018 * scale, 0.15 * scale, 5);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const p = new THREE.Mesh(petalGeo, i % 2 === 0 ? outerMat : coreMat);
+    p.rotation.z = -a;
+    const rad = (i % 2 === 0 ? 0.068 : 0.048) * scale;
+    p.position.set(Math.sin(a) * rad, Math.cos(a) * rad, -0.018 * scale);
+    p.scale.y = i % 2 === 0 ? 1.15 : 0.78;
     g.add(p);
   }
   return g;

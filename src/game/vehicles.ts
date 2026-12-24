@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { VEHICLE_SPECS, WATER_LEVEL, WORLD_HALF } from './constants';
 import { VehicleSpec, VehicleType } from './types';
 import { createVehicleMesh, VehicleVisual } from './vehicleMesh';
-import { getTerrainSlopeNormal, getWalkableGroundHeight } from './terrain';
+import { getRoadFactor, getTerrainSlopeNormal, getWalkableGroundHeight } from './terrain';
 import { CollisionWorld } from './collision';
 import { EffectsManager } from './effects';
+import { expDampFactor, expDecay } from './physics';
 
 export interface Vehicle {
   id: number;
@@ -49,6 +50,42 @@ export class VehicleManager {
     this.vehicles.forEach((v) => this.group.remove(v.visual.group));
     this.vehicles.length = 0;
     this.nextId = 1;
+  }
+
+  public spawnSingleVehicle(pos: THREE.Vector3, yaw: number, type: VehicleType): Vehicle | null {
+    const spec = VEHICLE_SPECS[type];
+    if (!spec) return null;
+    const color = spec.colorOptions[this.nextId % spec.colorOptions.length];
+    const visual = createVehicleMesh(type, color);
+    const y = spec.isBoat ? WATER_LEVEL - 0.12 : getWalkableGroundHeight(pos.x, pos.z);
+    const p = new THREE.Vector3(pos.x, y, pos.z);
+    visual.group.position.copy(p);
+    visual.group.rotation.y = yaw;
+    this.group.add(visual.group);
+    const v: Vehicle = {
+      id: this.nextId++,
+      type,
+      spec,
+      position: p,
+      yaw,
+      speed: 0,
+      health: spec.maxHealth,
+      engineHealth: 100,
+      flatTires: 0,
+      engineOn: true,
+      gear: 'N',
+      fuel: spec.maxFuel * 0.9,
+      destroyed: false,
+      driverIsPlayer: false,
+      aiDriverBotId: null,
+      seatIndex: 0,
+      visual,
+      smokeTimer: 0,
+      bouncePhase: Math.random() * Math.PI * 2,
+      lastImpactAt: 0,
+    };
+    this.vehicles.push(v);
+    return v;
   }
 
   public spawnAll(spawns: { pos: THREE.Vector3; yaw: number; type: VehicleType }[]): void {
@@ -238,11 +275,13 @@ export class VehicleManager {
           else v.speed += effAccel * 0.65 * effThrottle * dt;
           v.fuel = Math.max(0, v.fuel - v.spec.fuelBurnRate * 0.6 * dt);
         } else {
-          v.speed *= Math.max(0, 1 - dt * (v.spec.isBoat ? 1.1 : 1.45 * wetTraction));
+          // Off-road vs asphalt rolling resistance (FPS-independent exponential coasting decay)
+          const offRoadDrag = v.spec.isBoat ? 1.1 : (getRoadFactor(v.position.x, v.position.z) > 0.35 ? 1.35 : 1.78);
+          v.speed *= expDecay(offRoadDrag * wetTraction, dt);
         }
 
         if (handbrake) {
-          v.speed *= Math.max(0, 1 - dt * 5.0 * wetTraction);
+          v.speed *= expDecay(5.0 * wetTraction, dt);
           if (Math.abs(v.speed) > 8 && Math.random() < 0.45 && !v.spec.isBoat) {
             effects.spawnSmokePuff(v.position.clone().add(new THREE.Vector3(Math.sin(v.yaw) * 1.4, 0.18, Math.cos(v.yaw) * 1.4)));
           }
@@ -310,12 +349,17 @@ export class VehicleManager {
             }
           }
 
-          // Shallow water splash & drag
+          // Shallow water splash & drag (FPS-independent exponential decay)
           if (groundY < WATER_LEVEL - 0.35) {
-            v.speed *= Math.max(0, 1 - dt * 4.2);
+            v.speed *= expDecay(4.2, dt);
             if (Math.abs(v.speed) > 3 && Math.random() < 0.35) {
               effects.spawnSmokePuff(v.position.clone().add(new THREE.Vector3(0, 0.25, 0)));
             }
+          }
+          // Off-road dirt dust kicked up by rear tires at speed
+          if (groundY >= WATER_LEVEL - 0.2 && Math.abs(v.speed) > 10 && getRoadFactor(v.position.x, v.position.z) < 0.35 && Math.random() < 0.32) {
+            const dustPos = v.position.clone().add(new THREE.Vector3(Math.sin(v.yaw) * 1.7, 0.14, Math.cos(v.yaw) * 1.7));
+            effects.spawnImpactByMaterial(dustPos, new THREE.Vector3(0, 1, 0), 'dirt');
           }
           v.position.set(nextPos.x, Math.max(groundY, WATER_LEVEL - 0.4), nextPos.z);
 
@@ -327,15 +371,16 @@ export class VehicleManager {
           const suspBounce = Math.sin(v.bouncePhase) * Math.min(0.035, Math.abs(v.speed) * 0.0012);
           const norm = getTerrainSlopeNormal(v.position.x, v.position.z);
           const slopePitch = THREE.MathUtils.clamp((norm.nz * Math.cos(v.yaw) + norm.nx * Math.sin(v.yaw)) * 0.55, -0.35, 0.35);
-          const accelDive = -effThrottle * 0.045;
+          const accelDive = effThrottle < 0 && v.speed > 1 ? 0.062 : -effThrottle * 0.048;
           const roll = THREE.MathUtils.clamp((-norm.nx * Math.cos(v.yaw) + norm.nz * Math.sin(v.yaw)) * 0.45, -0.3, 0.3);
+          const suspBlend = expDampFactor(8.5, dt);
           v.visual.group.rotation.order = 'YXZ';
           v.visual.group.rotation.y = v.yaw;
-          v.visual.group.rotation.x = THREE.MathUtils.lerp(v.visual.group.rotation.x, slopePitch + accelDive, dt * 8);
+          v.visual.group.rotation.x = THREE.MathUtils.lerp(v.visual.group.rotation.x, slopePitch + accelDive, suspBlend);
           v.visual.group.rotation.z = THREE.MathUtils.lerp(
             v.visual.group.rotation.z,
-            roll + (v.type === 'motorcycle' ? steer * speedFactor * 0.25 : steer * speedFactor * -0.06) + suspBounce,
-            dt * 8
+            roll + (v.type === 'motorcycle' ? steer * speedFactor * 0.25 : steer * speedFactor * -0.065) + suspBounce,
+            suspBlend
           );
 
           if (Math.abs(effThrottle) > 0.2 && Math.random() < 0.24) {
@@ -344,7 +389,7 @@ export class VehicleManager {
           }
         }
       } else {
-        v.speed *= Math.max(0, 1 - dt * 3.0);
+        v.speed *= expDecay(3.0, dt);
         v.gear = 'N';
         const gY = getWalkableGroundHeight(v.position.x, v.position.z);
         v.position.y = v.spec.isBoat

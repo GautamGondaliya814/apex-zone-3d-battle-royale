@@ -1,6 +1,7 @@
 import { Stance, TeamMode, WeaponId } from './types';
 import { RegionCode } from './progression';
 import { MapId } from './maps';
+import { ActiveWorldEvent, EventCompletedRecord, LiveEventConfig } from './worldEvents';
 
 export type MatchType = 'casual' | 'ranked' | 'custom';
 export type LeaderboardScope = 'global' | 'regional' | 'friends' | 'weekly' | 'seasonal';
@@ -363,6 +364,7 @@ export interface AdminOverviewPayload {
   validationFailures?: SecurityLogEntry[];
   appeals?: AppealEntry[];
   backups?: BackupMetaInfo[];
+  liveEvents?: LiveEventConfig[];
   rooms?: AdminRoomInfo[];
   tournaments?: TournamentSummary[];
   season: SeasonData;
@@ -381,6 +383,10 @@ export interface NetCallbacks {
   onLootTaken?: (lootId: string, byId: string) => void;
   onPlayerRevived?: (reviverName: string, targetId: string, targetName: string, hp: number) => void;
   onAirdropDrop?: (x: number, z: number) => void;
+  onWorldEventStarted?: (ev: ActiveWorldEvent) => void;
+  onWorldEventUpdated?: (ev: ActiveWorldEvent, claimedByName: string) => void;
+  onWorldEventEnded?: (instanceId: string, title: string, state: 'claimed' | 'expired') => void;
+  onWorldEventSync?: (events: ActiveWorldEvent[]) => void;
   onSquadPing?: (from: string, x: number, z: number, label: string) => void;
   onEnvDestroyed?: (id: string, byId: string) => void;
   onProfileSync?: (profile: Record<string, unknown>) => void;
@@ -445,6 +451,10 @@ export class NetClient {
   public resetTokenPreview = '';
   public verifyTokenPreview = '';
   public requires2FA = false;
+  public liveEvents: LiveEventConfig[] = [];
+  public eventPoints = 0;
+  public eventBadges: string[] = [];
+  public completedEventHistory: EventCompletedRecord[] = [];
   public customRooms: CustomRoomSummary[] = [];
   public tournaments: TournamentSummary[] = [];
   public activeTournament: TournamentDetail | null = null;
@@ -1270,7 +1280,65 @@ export class NetClient {
       this.callbacks.onUpdate?.();
       return true;
     }
+    if (type === 'live_events_data') {
+      this.liveEvents = Array.isArray(msg.events) ? (msg.events as LiveEventConfig[]) : [];
+      this.eventPoints = Number(msg.eventPoints || 0);
+      this.eventBadges = Array.isArray(msg.eventBadges) ? (msg.eventBadges as string[]) : [];
+      this.completedEventHistory = Array.isArray(msg.completedHistory) ? (msg.completedHistory as EventCompletedRecord[]) : [];
+      if (Array.isArray(msg.activeRoomEvents)) {
+        this.callbacks.onWorldEventSync?.(msg.activeRoomEvents as ActiveWorldEvent[]);
+      }
+      this.callbacks.onUpdate?.();
+      return true;
+    }
+    if (type === 'world_event_started' && msg.event) {
+      this.callbacks.onWorldEventStarted?.(msg.event as ActiveWorldEvent);
+      this.callbacks.onUpdate?.();
+      return true;
+    }
+    if (type === 'world_event_updated' && msg.event) {
+      this.callbacks.onWorldEventUpdated?.(msg.event as ActiveWorldEvent, String(msg.claimedByName || ''));
+      this.callbacks.onUpdate?.();
+      return true;
+    }
+    if (type === 'world_event_ended') {
+      this.callbacks.onWorldEventEnded?.(String(msg.instanceId || ''), String(msg.title || ''), (msg.state as 'claimed' | 'expired') || 'expired');
+      this.callbacks.onUpdate?.();
+      return true;
+    }
+    if (type === 'world_event_sync' && Array.isArray(msg.events)) {
+      this.callbacks.onWorldEventSync?.(msg.events as ActiveWorldEvent[]);
+      this.callbacks.onUpdate?.();
+      return true;
+    }
+    if (type === 'event_reward_claimed') {
+      if (msg.profile) this.callbacks.onProfileSync?.(msg.profile as Record<string, unknown>);
+      const rw = msg.reward as { xp?: number; eventPoints?: number; bp?: number } | undefined;
+      this.callbacks.onToast?.(`EVENT REWARD: +${rw?.xp || 0} XP • +${rw?.eventPoints || 0} EP • +${rw?.bp || 0} BP`);
+      this.callbacks.onUpdate?.();
+      return true;
+    }
     return false;
+  }
+
+  public requestLiveEvents(): void {
+    this.send({ type: 'get_live_events' });
+  }
+  public sendEventInteract(instanceId: string, action: 'visit_zone' | 'collect_loot' | 'survive_zone' | 'supply_drop'): void {
+    if (!this.inOnlineMatch) return;
+    this.send({ type: 'event_interact', instanceId, action });
+  }
+  public adminUpsertEvent(event: Partial<LiveEventConfig>): void {
+    this.send({ type: 'admin_upsert_event', event });
+  }
+  public adminToggleEvent(eventId: string, enabled: boolean): void {
+    this.send({ type: 'admin_toggle_event', eventId, enabled });
+  }
+  public adminDeleteEvent(eventId: string): void {
+    this.send({ type: 'admin_delete_event', eventId });
+  }
+  public adminTriggerEvent(eventId: string, eventType = 'supply_drop', roomId = ''): void {
+    this.send({ type: 'admin_trigger_event', eventId, eventType, roomId });
   }
 
   public authRegister(email: string, password: string, name: string, region: RegionCode): void {

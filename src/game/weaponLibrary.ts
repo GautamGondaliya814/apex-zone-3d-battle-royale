@@ -53,12 +53,15 @@ function tuneWeaponMaterials(root: THREE.Object3D): void {
       mats.forEach((mat) => {
         if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
           const sm = mat as THREE.MeshStandardMaterial;
-          sm.envMapIntensity = 1.25;
+          sm.envMapIntensity = 1.48;
           if (sm.metalness > 0.45) {
-            sm.roughness = Math.min(sm.roughness, 0.42);
+            sm.roughness = Math.min(sm.roughness, 0.36);
           }
           if (sm.map) {
-            sm.map.anisotropy = 4;
+            sm.map.anisotropy = 8;
+          }
+          if (sm.normalMap) {
+            sm.normalMap.anisotropy = 8;
           }
         }
       });

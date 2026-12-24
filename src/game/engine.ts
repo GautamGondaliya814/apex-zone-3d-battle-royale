@@ -20,6 +20,14 @@ import {
 } from './types';
 import { TransportAircraft } from './aircraft';
 import { MapId, getMapDef } from './maps';
+import { FixedTimestepAccumulator } from './physics';
+import {
+  ActiveWorldEvent,
+  DEFAULT_LOCAL_EVENT_CONFIGS,
+  EventCompletedRecord,
+  LiveEventConfig,
+  WorldEventsManager,
+} from './worldEvents';
 import { TrainingGroundManager, TrainingStats, TrainingTargetConfig } from './trainingGround';
 import {
   ActorTuple,
@@ -217,6 +225,13 @@ export interface HudSnapshot {
   netSeasonInfo: NetClient['seasonInfo'];
   netAdminAuth: boolean;
   netAdminOverview: NetClient['adminOverview'];
+  liveEvents: {
+    configs: LiveEventConfig[];
+    active: ActiveWorldEvent[];
+    history: EventCompletedRecord[];
+    eventPoints: number;
+    eventBadges: string[];
+  };
   netSecurity: {
     isAuthenticated: boolean;
     accountEmail: string;
@@ -340,6 +355,8 @@ export class GameEngine {
   private toastTimer = 0;
   private airdropSpawned = false;
   private airdropPos: THREE.Vector3 | null = null;
+  private worldEvents = new WorldEventsManager();
+  private vehiclePhysicsStep = new FixedTimestepAccumulator(1 / 60, 4);
   private stunFlash = 0;
   private damageDirAngle = 0;
   private damageDirTimer = 0;
@@ -480,6 +497,7 @@ export class GameEngine {
     this.scene.add(this.effects.group);
     this.scene.add(this.zone.group);
     this.scene.add(this.loot.group);
+    this.scene.add(this.worldEvents.group);
     this.scene.add(this.vehicles.group);
     this.scene.add(this.bots.group);
     this.scene.add(this.remotes.group);
@@ -611,6 +629,26 @@ export class GameEngine {
           const crate = this.loot.spawnAirdrop(ax, az);
           this.airdropPos = crate.position.clone();
           this.showToast('SUPPLY AIRDROP MARKED ON MAP!', 4.5);
+        }
+      },
+      onWorldEventStarted: (ev) => {
+        this.worldEvents.addOrSyncEvent(ev, this.loot, this.vehicles);
+        this.showToast(`LIVE EVENT: ${ev.title}!`, 4.8);
+        this.audio.playUI();
+      },
+      onWorldEventUpdated: (ev, claimedByName) => {
+        this.worldEvents.addOrSyncEvent(ev, this.loot, this.vehicles);
+        if (claimedByName) {
+          this.showToast(`${claimedByName} SECURED ${ev.title}!`, 3.5);
+        }
+      },
+      onWorldEventEnded: (instanceId, title, state) => {
+        this.worldEvents.endEvent(instanceId, state);
+        this.showToast(`EVENT ${state === 'claimed' ? 'COMPLETED' : 'ENDED'}: ${title}`, 3.0);
+      },
+      onWorldEventSync: (events) => {
+        for (const ev of events) {
+          this.worldEvents.addOrSyncEvent(ev, this.loot, this.vehicles);
         }
       },
       onSquadPing: (from, px, pz, label) => {
@@ -1161,6 +1199,15 @@ export class GameEngine {
   public adminRevokeUserSessions(playerId: string): void { this.net.adminRevokeUserSessions(playerId); }
   public adminCreateBackup(): void { this.net.adminCreateBackup(); }
   public adminRestoreBackup(backupId: string): void { this.net.adminRestoreBackup(backupId); }
+  public requestLiveEvents(): void {
+    this.net.ensureConnected('ws://localhost:8081', this.settings.playerName, this.progression.profile.region, this.progression.profile.playerId, () => {
+      this.net.requestLiveEvents();
+    });
+  }
+  public adminUpsertEvent(event: Partial<LiveEventConfig>): void { this.net.adminUpsertEvent(event); }
+  public adminToggleEvent(eventId: string, enabled: boolean): void { this.net.adminToggleEvent(eventId, enabled); }
+  public adminDeleteEvent(eventId: string): void { this.net.adminDeleteEvent(eventId); }
+  public adminTriggerEvent(eventId: string, eventType = 'supply_drop'): void { this.net.adminTriggerEvent(eventId, eventType); }
 
   public refreshCustomRooms(url?: string): void {
     this.net.listCustomRooms(url);
@@ -1338,6 +1385,19 @@ export class GameEngine {
       defaultRefl = 'high';
       defaultPost = true;
       bloomStrength = 0.18;
+    } else if (q === 'custom') {
+      // Custom preset respects individual user sliders without forcing 4K shadows on weaker hardware
+      dpr = Math.min(window.devicePixelRatio || 1, 2.0) * resScale;
+      const sq = this.settings.effectsQuality ?? 'high';
+      this.renderer.shadowMap.enabled = sq !== 'low';
+      const sm = sq === 'high' ? 2048 : 1024;
+      this.sun.shadow.mapSize.set(sm, sm);
+      this.camera.far = userFar || 1100;
+      defaultVeg = this.settings.vegetationDensity ?? 0.85;
+      defaultAniso = this.settings.textureQuality === 'low' ? 1 : this.settings.textureQuality === 'medium' ? 4 : 8;
+      defaultRefl = this.settings.reflectionQuality ?? 'medium';
+      defaultPost = this.settings.postProcessing ?? true;
+      bloomStrength = (this.settings.effectsQuality ?? 'high') === 'low' ? 0 : 0.2;
     } else {
       // Ultra preset: crisp 4K texel-snapped shadows + full horizon + bloom + FXAA + grade
       dpr = Math.min(window.devicePixelRatio, 2.0) * resScale;
@@ -1450,6 +1510,7 @@ export class GameEngine {
     this.gunshotBlips.length = 0;
     this.airdropSpawned = false;
     this.airdropPos = null;
+    this.worldEvents.clear();
     this.stunFlash = 0;
     this.damageDirTimer = 0;
     this.reviveTargetId = null;
@@ -2374,6 +2435,49 @@ export class GameEngine {
       this.showToast('SUPPLY AIRDROP MARKED ON MAP!', 4.5);
     }
 
+    // Dynamic World Events (playable 3D crates, convoy vehicles, loot rings & red-zone artillery)
+    if (!this.isTraining && !this.isTdm) {
+      this.worldEvents.update({
+        dt,
+        matchTimeSec: this.state.stats.matchTime,
+        isOnline: this.net.inOnlineMatch,
+        zoneCx: this.zone.nextCenter.x,
+        zoneCz: this.zone.nextCenter.y,
+        zoneRadius: this.zone.nextRadius,
+        playerPos: this.player.position,
+        loot: this.loot,
+        vehicles: this.vehicles,
+        effects: this.effects,
+        onEventStarted: (ev) => {
+          this.showToast(`LIVE EVENT: ${ev.title}!`, 4.8);
+          this.audio.playUI();
+        },
+        onEventVisited: (ev) => {
+          if (this.net.inOnlineMatch) {
+            this.net.sendEventInteract(ev.instanceId, 'visit_zone');
+          } else {
+            this.showToast(`ENTERED ${ev.title} (+${ev.reward.xp} XP BONUS)`, 3.2);
+          }
+        },
+        onEventEnded: (ev) => {
+          this.showToast(`EVENT ENDED: ${ev.title}`, 2.8);
+        },
+        onHazardDamage: (dmg, label) => {
+          if (this.player.alive) {
+            this.player.health = Math.max(0, this.player.health - dmg);
+            // Physical radial blast impulse from the closest high-risk event zone!
+            const hzEv = this.worldEvents.activeEvents.find((e) => e.type === 'high_risk_zone');
+            if (hzEv) {
+              this.player.applyExplosionKnockback(hzEv.x, this.player.position.y, hzEv.z, hzEv.radius, 9.5);
+            }
+            this.showToast(`${label}: -${dmg} HP!`, 1.8);
+            this.player.pitch = Math.min(1.2, this.player.pitch + 0.035);
+            this.audio.playExplosion(12);
+          }
+        },
+      });
+    }
+
     // Update shadow camera snapped to shadow-map texel grid to eliminate shadow edge flickering/swimming!
     const frustumSize = this.sun.shadow.camera.right - this.sun.shadow.camera.left;
     const texelSize = frustumSize / Math.max(256, this.sun.shadow.mapSize.x);
@@ -2442,18 +2546,20 @@ export class GameEngine {
       this.showToast('LANDED EMPTY-HANDED — SEARCH BUILDINGS & PRESS E TO LOOT!', 4.2);
     }, { x: this.aircraft.windX, z: this.aircraft.windZ });
 
-    // Update Vehicles
-    this.vehicles.update(
-      dt,
-      this.player.currentVehicle,
-      throttle,
-      steer,
-      handbrake,
-      this.collision,
-      this.effects,
-      (_spd, pos) => this.audio.playImpact('spark', pos),
-      this.getWeatherTractionMult()
-    );
+    // Update Vehicles using controlled 60 Hz fixed-timestep physics accumulator (FPS-independent!)
+    this.vehiclePhysicsStep.advance(dt, (stepDt) => {
+      this.vehicles.update(
+        stepDt,
+        this.player.currentVehicle,
+        throttle,
+        steer,
+        handbrake,
+        this.collision,
+        this.effects,
+        (_spd, pos) => this.audio.playImpact('spark', pos),
+        this.getWeatherTractionMult()
+      );
+    });
 
     // Interact (E): Exit vehicle / Enter vehicle / Loot item
     if (this.input.consumePress('KeyE') && !this.player.isDropping) {
@@ -2637,8 +2743,11 @@ export class GameEngine {
         if (pr.exploded) {
           this.effects.spawnExplosion(pr.pos);
           this.audio.playExplosion(pr.pos.distanceTo(this.player.position));
+          this.player.applyExplosionKnockback(pr.pos.x, pr.pos.y, pr.pos.z, 11, 13);
         }
       }
+      // Real radial knockback impulse from frag grenade blast!
+      this.player.applyExplosionKnockback(pos.x, pos.y, pos.z, blastRadius, 14);
       // Damage bots
       for (const b of this.bots.bots) {
         if (!b.alive) continue;
@@ -3009,8 +3118,21 @@ export class GameEngine {
       this.player.rig.setWeapon(this.player.getCurrentWeaponId());
       const activeA = this.player.inventory.getActiveWeapon();
       if (activeA) this.player.rig.setWeaponAttachments(activeA.attachments);
-      this.showToast('AIRDROP: M249 + 8X SCOPE + SUPPRESSOR + LV.3 GEAR!', 3.6);
+      this.showToast(`${item.label}: RARE WEAPON + 8X + LV.3 GEAR!`, 3.6);
       this.airdropPos = null;
+      const matchEvt = this.worldEvents.activeEvents.find(
+        (ev) => ev.state === 'active' && Math.hypot(ev.x - item.position.x, ev.z - item.position.z) < 16
+      );
+      if (matchEvt) {
+        if (this.net.inOnlineMatch) {
+          this.net.sendEventInteract(matchEvt.instanceId, matchEvt.type === 'supply_drop' ? 'supply_drop' : 'collect_loot');
+        } else {
+          this.worldEvents.endEvent(matchEvt.instanceId, 'claimed');
+          this.progression.profile.bp += matchEvt.reward.bp;
+          this.progression.addXp(matchEvt.reward.xp);
+          this.showToast(`${matchEvt.title} CLAIMED: +${matchEvt.reward.xp} XP • +${matchEvt.reward.bp} BP`, 3.4);
+        }
+      }
     } else if (item.kind === 'deathbox') {
       if (item.weaponId) {
         this.player.inventory.addAmmo(WEAPONS[item.weaponId].ammoType, 30);
@@ -3233,12 +3355,14 @@ export class GameEngine {
         this.effects.spawnImpact(hitPoint, 'blood');
         this.audio.playImpact('blood', hitPoint);
       } else if (worldHit.hit) {
-        const ik = worldHit.surface === 'wall' ? 'spark' : 'dirt';
         const hitMat = mapCollisionTagToMaterial(worldHit.tag, worldHit.surface);
-        this.effects.spawnImpact(hitPoint, ik);
-        this.audio.playImpact(ik, hitPoint);
+        const effMat = hitMat === 'metal' || hitMat === 'wood' || hitMat === 'glass' || hitMat === 'brick' || hitMat === 'concrete'
+          ? hitMat
+          : worldHit.surface === 'wall' ? 'concrete' : 'dirt';
+        this.effects.spawnImpactByMaterial(hitPoint, worldHit.normal, effMat);
+        this.audio.playImpact(effMat === 'metal' ? 'spark' : 'dirt', hitPoint);
         if (worldHit.surface === 'wall' && !isMelee) {
-          this.effects.spawnBulletHole(hitPoint, worldHit.normal);
+          this.effects.spawnBulletHole(hitPoint, worldHit.normal, effMat);
         }
         // Check vehicle body-part gunfire damage before world penetration!
         const vehHit = !isMelee ? this.vehicles.raycastVehicles(rayOrigin, dir, bestDist) : null;
@@ -3247,9 +3371,11 @@ export class GameEngine {
           this.vehicles.damageVehicle(vehHit.vehicle, def.damage * partMult, this.effects, (ep) => {
             this.effects.spawnExplosion(ep);
             this.audio.playExplosion(ep.distanceTo(this.player.position));
+            this.player.applyExplosionKnockback(ep.x, ep.y, ep.z, 13, 15);
           }, 'bullet');
-          this.effects.spawnImpact(vehHit.point, 'spark');
-          this.effects.spawnBulletHole(vehHit.point, dir.clone().negate());
+          const vNorm = dir.clone().negate();
+          this.effects.spawnImpactByMaterial(vehHit.point, vNorm, vehHit.part === 'glass' ? 'glass' : 'vehicle');
+          this.effects.spawnBulletHole(vehHit.point, vNorm, vehHit.part === 'glass' ? 'glass' : 'vehicle');
         }
         // Real material-based bullet penetration through wood crates, thin metal & glass!
         if (!isMelee && worldHit.surface === 'wall') {
@@ -3383,6 +3509,9 @@ export class GameEngine {
     }
     if (this.airdropPos) {
       minimapEntities.push({ x: this.airdropPos.x, z: this.airdropPos.z, type: 'airdrop' });
+    }
+    for (const ev of this.worldEvents.activeEvents) {
+      minimapEntities.push({ x: ev.x, z: ev.z, type: 'airdrop' });
     }
     for (const b of this.bots.bots) {
       if (b.alive && b.alertTimer > 3.5 && b.position.distanceTo(this.player.position) < 110) {
@@ -3580,6 +3709,13 @@ export class GameEngine {
       netSeasonInfo: this.net.seasonInfo,
       netAdminAuth: this.net.adminAuthenticated,
       netAdminOverview: this.net.adminOverview,
+      liveEvents: {
+        configs: this.net.liveEvents.length > 0 ? this.net.liveEvents : DEFAULT_LOCAL_EVENT_CONFIGS,
+        active: [...this.worldEvents.activeEvents],
+        history: this.net.completedEventHistory.length > 0 ? this.net.completedEventHistory : this.worldEvents.completedHistory,
+        eventPoints: this.net.eventPoints,
+        eventBadges: this.net.eventBadges,
+      },
       netSecurity: {
         isAuthenticated: this.net.isAuthenticated,
         accountEmail: this.net.accountEmail,

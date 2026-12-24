@@ -18,6 +18,7 @@ import { InputManager } from './input';
 import { InventoryManager } from './inventory';
 import { AudioManager } from './audio';
 import { Vehicle } from './vehicles';
+import { computeExplosionKnockback, expDampFactor, getWeaponMobilityMult } from './physics';
 
 export class PlayerController {
   public position = new THREE.Vector3(0, 10, 0);
@@ -175,6 +176,18 @@ export class PlayerController {
     return dmg;
   }
 
+  public applyExplosionKnockback(ox: number, oy: number, oz: number, radius = 12, maxForce = 14): number {
+    if (!this.alive || this.currentVehicle) return 0;
+    const imp = computeExplosionKnockback(ox, oy, oz, this.position.x, this.position.y + 0.9, this.position.z, radius, maxForce);
+    if (imp.strength <= 0) return 0;
+    this.velocity.x += imp.vx;
+    this.velocity.y = Math.max(this.velocity.y, imp.vy);
+    this.velocity.z += imp.vz;
+    this.isGrounded = false;
+    this.screenShake = Math.min(1.2, this.screenShake + imp.strength * 0.75);
+    return imp.strength;
+  }
+
   public update(
     dt: number,
     input: InputManager,
@@ -203,9 +216,9 @@ export class PlayerController {
       }
     }
 
-    // Track turning velocity for subtle neck/head look-ahead
+    // Track turning velocity for subtle neck/head look-ahead (FPS-independent exp damping)
     const yawDiff = this.yaw - this.prevYaw;
-    this.turnRate = THREE.MathUtils.lerp(this.turnRate, yawDiff / Math.max(0.001, dt), Math.min(1, dt * 10));
+    this.turnRate = THREE.MathUtils.lerp(this.turnRate, yawDiff / Math.max(0.001, dt), expDampFactor(10, dt));
     this.prevYaw = this.yaw;
 
     if (!this.alive) {
@@ -441,12 +454,16 @@ export class PlayerController {
     if (this.isAiming) targetSpeed *= 0.65;
     if (inWater) targetSpeed *= 0.62;
     if (this.healTimer > 0) targetSpeed *= 0.45;
+    targetSpeed *= getWeaponMobilityMult(this.getCurrentWeaponId(), this.inventory.isUnarmed());
+    if (this.landingImpact > 0.1) targetSpeed *= 1 - this.landingImpact * 0.32;
 
     const desiredVX = (fwdX * moveFwd + rightX * moveRight) * targetSpeed;
     const desiredVZ = (fwdZ * moveFwd + rightZ * moveRight) * targetSpeed;
-    const accel = this.isGrounded ? 14 : 4;
-    this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, desiredVX, Math.min(1, dt * accel));
-    this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, desiredVZ, Math.min(1, dt * accel));
+    const isStopping = moveFwd === 0 && moveRight === 0;
+    const accel = this.isGrounded ? (isStopping ? 16 : 13.5) : 3.8;
+    const blend = expDampFactor(accel, dt);
+    this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, desiredVX, blend);
+    this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, desiredVZ, blend);
 
     // Jump / Vault over low cover
     if (input.consumePress('Space') && this.isGrounded) {

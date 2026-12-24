@@ -330,19 +330,31 @@ export class LootManager {
   }
 
   public spawnAirdrop(x: number, z: number): LootItem {
+    return this.spawnSpecialCrate(x, z, 'm249', 'SUPPLY AIRDROP', 'M249 + 8X SCOPE + LV.3 GEAR + MEDS', '#ef4444', true);
+  }
+
+  public spawnSpecialCrate(
+    x: number,
+    z: number,
+    weaponId: WeaponId,
+    label: string,
+    sublabel: string,
+    color: string,
+    parachute: boolean
+  ): LootItem {
     const landY = getWalkableGroundHeight(x, z) + 0.78;
     const item: LootItem = {
       id: this.nextId++,
       kind: 'weapon',
-      weaponId: 'm249',
+      weaponId,
       amount: 1,
       level: 3,
-      position: new THREE.Vector3(x, landY + 75, z),
-      label: 'SUPPLY AIRDROP',
-      sublabel: 'M249 + 8X SCOPE + LV.3 GEAR + MEDS',
-      color: '#ef4444',
+      position: new THREE.Vector3(x, parachute ? landY + 55 : landY, z),
+      label,
+      sublabel,
+      color,
       collected: false,
-      phase: landY, // store target landing Y cleanly!
+      phase: landY,
       isAirdrop: true,
     };
     item.mesh = this.createLootMesh(item);

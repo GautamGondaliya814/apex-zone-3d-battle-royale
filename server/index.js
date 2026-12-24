@@ -60,6 +60,12 @@ import {
   parseAllowedOrigins,
   sanitizeText,
 } from './security.js';
+import {
+  EVENT_TYPES,
+  createMatchEventInstance,
+  isEventScheduleActive,
+  validateAndClaimEventReward,
+} from './events.js';
 
 const PORT = Number(process.env.PORT || 8081);
 const MAX_PLAYERS = 20;
@@ -406,6 +412,10 @@ function startRoomMatch(room, now = Date.now()) {
   room.matchId = 'm_' + crypto.randomBytes(5).toString('hex');
   room.matchStartTime = now;
   room.airdropSent = false;
+  room.activeEvents = [];
+  room.completedEvents = [];
+  room.eventSeq = 0;
+  room.nextEventAt = now + 28_000;
   room.totalKills = 0;
   room.killFeed = [];
   room.claimedLoot.clear();
@@ -767,6 +777,7 @@ function buildAdminOverviewData() {
     validationFailures: logs.filter((l) => l.category === 'validation' || l.category === 'anticheat').slice(0, 60),
     appeals: (store.data.appeals || []).slice(0, 60),
     backups: store.listBackups(),
+    liveEvents: store.getLiveEvents(),
     rooms: [...rooms.values()].map((r) => ({
       ...serializeRoomSummary(r),
       players: [...r.players.values()].map((p) => ({
@@ -872,6 +883,15 @@ const httpServer = http.createServer(async (req, res) => {
   if (url.pathname === '/api/tournaments') {
     return sendHttp(200, { tournaments: tournaments.publicList() });
   }
+  if (url.pathname === '/api/events') {
+    const mapFilter = url.searchParams.get('mapId') || '';
+    const all = store.getLiveEvents();
+    return sendHttp(200, {
+      events: all,
+      active: all.filter((e) => isEventScheduleActive(e, mapFilter, now)),
+      eventTypes: EVENT_TYPES,
+    });
+  }
 
   // --- REST AUTH & SECURITY ENDPOINTS ---
   if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/security/') || url.pathname.startsWith('/api/admin/')) {
@@ -929,6 +949,15 @@ const httpServer = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/admin/appeal/review' && req.method === 'POST') {
         const r = store.reviewAppeal(body.appealId, { decision: body.decision, resolution: body.resolution, adminName: 'HTTP_ADMIN' });
+        return sendHttp(r.ok ? 200 : 404, r);
+      }
+      if (url.pathname === '/api/admin/events' && req.method === 'POST') {
+        const saved = store.upsertLiveEvent(body);
+        store.recordSecurityEvent({ category: 'admin', severity: 'info', code: 'ADMIN_EVENT_UPSERT', ip, details: saved.name });
+        return sendHttp(200, { ok: true, event: saved });
+      }
+      if (url.pathname === '/api/admin/events/toggle' && req.method === 'POST') {
+        const r = store.toggleLiveEvent(String(body.eventId || ''), !!body.enabled);
         return sendHttp(r.ok ? 200 : 404, r);
       }
       return sendHttp(404, { error: 'Admin endpoint not found.' });
@@ -1761,6 +1790,104 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // --- LIVE EVENTS & DYNAMIC WORLD EVENTS ---
+    if (msg.type === 'get_live_events') {
+      const all = store.getLiveEvents();
+      sendJson(ws, {
+        type: 'live_events_data',
+        events: all,
+        activeRoomEvents: activeRoom?.activeEvents || [],
+        completedRoomEvents: activeRoom?.completedEvents || [],
+        eventPoints: account?.eventPoints || 0,
+        eventBadges: account?.eventBadges || [],
+        completedHistory: account?.completedEventHistory || [],
+      });
+      return;
+    }
+
+    if (msg.type === 'event_interact' && activeRoom && activeRoom.state === 'playing' && player && player.alive) {
+      if (!rateLimiter.allow(`evt:${player.id}`, 8, 2000, now)) return;
+      if (msg.nonce && !nonceGuard.use(`evt:${player.id}`, msg.nonce, now)) {
+        flagViolation(player, activeRoom, 'REPLAYED_ACTION', 'event_interact nonce replay');
+        return;
+      }
+      const ev = (activeRoom.activeEvents || []).find((e) => e.instanceId === String(msg.instanceId || ''));
+      if (!ev) { sendJson(ws, { type: 'error', message: 'World event not found or expired.' }); return; }
+      const action = ['visit_zone', 'collect_loot', 'survive_zone', 'supply_drop'].includes(msg.action) ? msg.action : 'collect_loot';
+      const res = validateAndClaimEventReward({ event: ev, account, player, action, now });
+      if (!res.ok) {
+        if (!res.duplicate) sendJson(ws, { type: 'error', message: res.error });
+        return;
+      }
+      if (account) store.scheduleSave();
+      sendJson(ws, {
+        type: 'event_reward_claimed',
+        instanceId: ev.instanceId,
+        title: ev.title,
+        reward: res.reward,
+        profile: account ? store.publicProfile(account) : undefined,
+      });
+      broadcast(activeRoom, {
+        type: 'world_event_updated',
+        event: ev,
+        claimedByName: player.name,
+      });
+      return;
+    }
+
+    if (msg.type === 'admin_upsert_event' && isAdmin) {
+      const saved = store.upsertLiveEvent(msg.event || msg);
+      store.recordSecurityEvent({ category: 'admin', severity: 'info', code: 'ADMIN_EVENT_UPSERT', ip: clientIp, details: `${saved.name} (${saved.type})` });
+      sendJson(ws, { type: 'admin_action_ok', message: `Saved event: ${saved.name}` });
+      sendAdminOverview();
+      return;
+    }
+
+    if (msg.type === 'admin_toggle_event' && isAdmin) {
+      const r = store.toggleLiveEvent(String(msg.eventId || ''), !!msg.enabled);
+      if (!r.ok) { sendJson(ws, { type: 'error', message: r.error }); return; }
+      store.recordSecurityEvent({ category: 'admin', severity: 'info', code: 'ADMIN_EVENT_TOGGLE', ip: clientIp, details: `${r.event.name} -> ${r.event.enabled ? 'ON' : 'OFF'}` });
+      sendJson(ws, { type: 'admin_action_ok', message: `${r.event.name} ${r.event.enabled ? 'ENABLED' : 'DISABLED'}` });
+      sendAdminOverview();
+      return;
+    }
+
+    if (msg.type === 'admin_delete_event' && isAdmin) {
+      const r = store.deleteLiveEvent(String(msg.eventId || ''));
+      if (!r.ok) { sendJson(ws, { type: 'error', message: r.error }); return; }
+      store.recordSecurityEvent({ category: 'admin', severity: 'warn', code: 'ADMIN_EVENT_DELETE', ip: clientIp, details: r.removed.name });
+      sendJson(ws, { type: 'admin_action_ok', message: `Deleted event: ${r.removed.name}` });
+      sendAdminOverview();
+      return;
+    }
+
+    if (msg.type === 'admin_trigger_event' && isAdmin) {
+      const targetRoom = rooms.get(String(msg.roomId || '').toUpperCase()) || [...rooms.values()].find((rm) => rm.state === 'playing');
+      if (!targetRoom || targetRoom.state !== 'playing') {
+        sendJson(ws, { type: 'error', message: 'No active playing room available.' });
+        return;
+      }
+      const cfg = store.getLiveEvents().find((e) => e.id === String(msg.eventId || '')) || null;
+      const evType = cfg?.type || (EVENT_TYPES.includes(msg.eventType) ? msg.eventType : 'supply_drop');
+      targetRoom.eventSeq = (targetRoom.eventSeq || 0) + 1;
+      const inst = createMatchEventInstance({
+        type: evType,
+        config: cfg,
+        seed: targetRoom.seed + targetRoom.eventSeq * 31,
+        zoneCx: targetRoom.zone.nextCx,
+        zoneCz: targetRoom.zone.nextCz,
+        zoneRadius: targetRoom.zone.nextRadius,
+        now,
+        seq: targetRoom.eventSeq,
+      });
+      targetRoom.activeEvents ||= [];
+      targetRoom.activeEvents.push(inst);
+      broadcast(targetRoom, { type: 'world_event_started', event: inst });
+      store.recordSecurityEvent({ category: 'admin', severity: 'info', code: 'ADMIN_EVENT_TRIGGER', ip: clientIp, details: `${inst.title} in ${targetRoom.id}` });
+      sendJson(ws, { type: 'admin_action_ok', message: `Triggered ${inst.title} in ${targetRoom.id}` });
+      return;
+    }
+
     // --- CREATE / JOIN / QUICK MATCH (Rate-limited & Ban-checked!) ---
     if (msg.type === 'create_room' || msg.type === 'join_room' || msg.type === 'quick_match') {
       if (!rateLimiter.allow(`mm:${connId}`, 10, 10_000, now)) {
@@ -1823,7 +1950,11 @@ wss.on('connection', (ws, req) => {
             seed: oldRoom.seed,
             zone: oldRoom.zone,
             profile: store.publicProfile(account),
+            activeEvents: oldRoom.activeEvents || [],
           });
+          if (oldRoom.activeEvents && oldRoom.activeEvents.length > 0) {
+            sendJson(ws, { type: 'world_event_sync', events: oldRoom.activeEvents });
+          }
           broadcastRoomState(oldRoom);
           console.log(`[RECONNECT] ${player.name} (${player.id}) rejoined ${oldRoom.id}`);
           return;
@@ -2352,6 +2483,41 @@ setInterval(() => {
       const ax = room.zone.nextCx + (Math.random() - 0.5) * Math.min(45, room.zone.nextRadius * 0.5);
       const az = room.zone.nextCz + (Math.random() - 0.5) * Math.min(45, room.zone.nextRadius * 0.5);
       broadcast(room, { type: 'airdrop_drop', x: Math.round(ax), z: Math.round(az) });
+    }
+
+    // Dynamic World Events scheduler + expiration cleanup (max 3 concurrent)
+    if (room.state === 'playing') {
+      room.activeEvents ||= [];
+      room.completedEvents ||= [];
+      for (let i = room.activeEvents.length - 1; i >= 0; i--) {
+        const ev = room.activeEvents[i];
+        if (now >= ev.expiresAt || ev.state === 'claimed') {
+          ev.state = ev.state === 'claimed' ? 'claimed' : 'expired';
+          room.completedEvents.unshift(ev);
+          if (room.completedEvents.length > 20) room.completedEvents.length = 20;
+          room.activeEvents.splice(i, 1);
+          broadcast(room, { type: 'world_event_ended', instanceId: ev.instanceId, title: ev.title, state: ev.state });
+        }
+      }
+      if (room.activeEvents.length < 3 && now >= (room.nextEventAt || Infinity)) {
+        room.nextEventAt = now + 55_000;
+        room.eventSeq = (room.eventSeq || 0) + 1;
+        const eligible = store.getLiveEvents().filter((e) => isEventScheduleActive(e, room.mapId, now));
+        const cfg = eligible.length > 0 ? eligible[(room.eventSeq - 1) % eligible.length] : null;
+        const evType = EVENT_TYPES[(room.seed + room.eventSeq) % EVENT_TYPES.length];
+        const inst = createMatchEventInstance({
+          type: cfg && room.eventSeq % 2 === 1 ? cfg.type : evType,
+          config: cfg && room.eventSeq % 2 === 1 ? cfg : null,
+          seed: room.seed,
+          zoneCx: room.zone.nextCx,
+          zoneCz: room.zone.nextCz,
+          zoneRadius: room.zone.nextRadius,
+          now,
+          seq: room.eventSeq,
+        });
+        room.activeEvents.push(inst);
+        broadcast(room, { type: 'world_event_started', event: inst });
+      }
     }
 
     if (room.state === 'playing') {
