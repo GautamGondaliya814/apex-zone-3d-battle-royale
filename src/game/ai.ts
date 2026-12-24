@@ -17,6 +17,13 @@ import { SafeZoneManager } from './safeZone';
 import { EffectsManager } from './effects';
 import { AudioManager } from './audio';
 import { applySpread, getWeaponDamageWithFalloff, rayHitCharacter } from './weapons';
+import {
+  AI_PROFILES,
+  computeUnstuckDirection,
+  evaluateLootUtility,
+  selectBestWeaponForDistance,
+  weaponTierScore,
+} from './aiLogic';
 
 export interface BotEntity {
   id: number;
@@ -26,11 +33,14 @@ export interface BotEntity {
   health: number;
   armor: number;
   alive: boolean;
+  hasWeapon: boolean;
   weaponId: WeaponId;
   stance: Stance;
+  onAircraft: boolean;
+  jumpProgress: number; // aircraft progress 0..1 when this bot jumps
   isDropping: boolean;
   hasParachute: boolean;
-  state: 'loot' | 'roam' | 'zone' | 'combat' | 'cover';
+  state: 'loot' | 'roam' | 'zone' | 'combat' | 'cover' | 'flank' | 'retreat' | 'heal';
   targetPos: THREE.Vector3;
   stateTimer: number;
   fireCooldown: number;
@@ -45,6 +55,25 @@ export interface BotEntity {
   recoilKick: number;
   hitFlinch: number;
   deathTimer: number;
+  ammoInMag: number;
+  reloadTimer: number;
+  healTimer: number;
+  // Upgraded real inventory, squad comms & stuck recovery
+  squadId: number;
+  primaryWeapon: WeaponId | null;
+  secondaryWeapon: WeaponId | null;
+  primaryAmmo: number;
+  secondaryAmmo: number;
+  reserveAmmo: number;
+  medkits: number;
+  grenades: number;
+  helmetLevel: number;
+  armorLevel: number;
+  grenadeCooldown: number;
+  stuckTimer: number;
+  lastCheckX: number;
+  lastCheckZ: number;
+  escapeSide: 1 | -1;
 }
 
 const MAX_ACTIVE_RIGS = 16;
@@ -83,43 +112,36 @@ export class BotManager {
   public spawnBots(count: number): void {
     this.clear();
     this.ensureRigPool();
-    const wepPool: WeaponId[] = ['m416', 'akm', 'ump45', 's12k', 'kar98k', 'p92'];
 
     for (let i = 0; i < count; i++) {
-      const poi = POIS[Math.floor(Math.random() * POIS.length)];
+      // Pick a distinct landing POI spread across the large 1120m island
+      const poi = POIS[i % POIS.length];
       const angle = Math.random() * Math.PI * 2;
-      const dist = i < count * 0.65 ? Math.random() * 68 : 40 + Math.random() * 240;
-      const sx = THREE.MathUtils.clamp(
-        (i < count * 0.65 ? poi.x : 0) + Math.cos(angle) * dist,
-        -WORLD_HALF + 32,
-        WORLD_HALF - 32
-      );
-      const sz = THREE.MathUtils.clamp(
-        (i < count * 0.65 ? poi.z : 0) + Math.sin(angle) * dist,
-        -WORLD_HALF + 32,
-        WORLD_HALF - 32
-      );
-
-      const startHigh = Math.random() < 0.45;
-      const gy = Math.max(WATER_LEVEL + 0.5, getWalkableGroundHeight(sx, sz));
-      const pos = new THREE.Vector3(sx, startHigh ? DROP_ALTITUDE - Math.random() * 55 : gy, sz);
+      const dist = 12 + Math.random() * 48;
+      const tx = THREE.MathUtils.clamp(poi.x + Math.cos(angle) * dist, -WORLD_HALF + 45, WORLD_HALF - 45);
+      const tz = THREE.MathUtils.clamp(poi.z + Math.sin(angle) * dist, -WORLD_HALF + 45, WORLD_HALF - 45);
+      const gy = Math.max(WATER_LEVEL + 0.5, getWalkableGroundHeight(tx, tz));
 
       const name = `${BOT_NAMES[i % BOT_NAMES.length]}${i >= BOT_NAMES.length ? i : ''}`;
+      // All bots start UNARMED inside the flying aircraft and jump at staggered moments!
       this.bots.push({
         id: i + 1,
         name,
-        position: pos,
+        position: new THREE.Vector3(tx, DROP_ALTITUDE, tz),
         yaw: Math.random() * Math.PI * 2,
         health: 100,
-        armor: Math.random() > 0.45 ? 45 : 0,
+        armor: 0,
         alive: true,
-        weaponId: wepPool[Math.floor(Math.random() * wepPool.length)],
+        hasWeapon: false,
+        weaponId: 'p92', // placeholder only used once hasWeapon === true
         stance: 'stand',
-        isDropping: startHigh,
-        hasParachute: startHigh,
-        state: 'roam',
-        targetPos: new THREE.Vector3(poi.x + (Math.random() - 0.5) * 45, gy, poi.z + (Math.random() - 0.5) * 45),
-        stateTimer: 2 + Math.random() * 5,
+        onAircraft: true,
+        jumpProgress: 0.08 + (i / Math.max(1, count)) * 0.78 + (Math.random() - 0.5) * 0.04,
+        isDropping: false,
+        hasParachute: false,
+        state: 'loot',
+        targetPos: new THREE.Vector3(tx, gy, tz),
+        stateTimer: 2 + Math.random() * 4,
         fireCooldown: 0.4 + Math.random() * 0.5,
         reactionTimer: 0,
         strafeDir: Math.random() > 0.5 ? 1 : -1,
@@ -132,16 +154,44 @@ export class BotManager {
         recoilKick: 0,
         hitFlinch: 0,
         deathTimer: 0,
+        ammoInMag: 0,
+        reloadTimer: 0,
+        healTimer: 0,
+        squadId: Math.floor(i / 3) + 1,
+        primaryWeapon: null,
+        secondaryWeapon: null,
+        primaryAmmo: 0,
+        secondaryAmmo: 0,
+        reserveAmmo: 0,
+        medkits: 0,
+        grenades: 0,
+        helmetLevel: 0,
+        armorLevel: 0,
+        grenadeCooldown: 3 + Math.random() * 5,
+        stuckTimer: 0,
+        lastCheckX: tx,
+        lastCheckZ: tz,
+        escapeSide: Math.random() > 0.5 ? 1 : -1,
       });
     }
   }
 
   public notifyGunshot(pos: THREE.Vector3, radius = 95): void {
+    const alertedSquads = new Set<number>();
     for (const b of this.bots) {
       if (!b.alive || b.isDropping) continue;
       if (b.position.distanceToSquared(pos) < radius * radius) {
         b.alertPos = pos.clone();
         b.alertTimer = 5.5;
+        alertedSquads.add(b.squadId);
+      }
+    }
+    // Squad comms: share gunshot threat with nearby living squadmates!
+    for (const b of this.bots) {
+      if (!b.alive || b.isDropping || !alertedSquads.has(b.squadId)) continue;
+      if (b.alertTimer < 2.0) {
+        b.alertPos = pos.clone();
+        b.alertTimer = 4.2;
       }
     }
   }
@@ -169,6 +219,7 @@ export class BotManager {
     bot.health -= dmg;
     bot.alertTimer = 6.0;
     bot.hitFlinch = 1.0;
+    if (bot.rig) bot.rig.playAction('hit_reaction');
     if (bot.health <= 0) {
       bot.health = 0;
       bot.alive = false;
@@ -190,9 +241,16 @@ export class BotManager {
     effects: EffectsManager,
     audio: AudioManager,
     onShootPlayer: (rawDmg: number, isHeadshot: boolean, botName: string, weaponName: string) => void,
-    onKillFeed: (killer: string, victim: string, weapon: string, headshot: boolean) => void
+    onKillFeed: (killer: string, victim: string, weapon: string, headshot: boolean) => void,
+    isSmokeObscured?: (a: THREE.Vector3, b: THREE.Vector3) => boolean,
+    loot?: import('./loot').LootManager,
+    aircraft?: { pos: THREE.Vector3; progress: number; active: boolean },
+    onThrowGrenade?: (origin: THREE.Vector3, dir: THREE.Vector3) => void,
+    visibilityMult = 1.0
   ): void {
     const diff = DIFFICULTY_CONFIG[difficulty];
+    const profile = AI_PROFILES[difficulty];
+    const effDetectRange = diff.detectRange * Math.max(0.4, Math.min(1.0, visibilityMult));
     const aliveBots = this.bots.filter((b) => b.alive);
 
     // Assign pooled 3D character rigs to closest active bots
@@ -256,6 +314,7 @@ export class BotManager {
       b.simAccum = 0;
 
       b.fireCooldown = Math.max(0, b.fireCooldown - ldt);
+      b.grenadeCooldown = Math.max(0, b.grenadeCooldown - ldt);
       b.recoilKick = Math.max(0, b.recoilKick - ldt * 4);
       b.hitFlinch = Math.max(0, b.hitFlinch - ldt * 4.5);
       b.alertTimer = Math.max(0, b.alertTimer - ldt);
@@ -266,24 +325,48 @@ export class BotManager {
         b.strafeTimer = 1.2 + Math.random() * 2.2;
       }
 
+      // Wait inside flying aircraft until staggered jumpProgress!
+      if (b.onAircraft) {
+        if (aircraft) {
+          b.position.copy(aircraft.pos);
+          if (aircraft.progress >= b.jumpProgress || !aircraft.active) {
+            b.onAircraft = false;
+            b.isDropping = true;
+            b.hasParachute = true;
+            b.position.set(
+              aircraft.pos.x + (Math.random() - 0.5) * 6,
+              aircraft.pos.y - 4,
+              aircraft.pos.z + (Math.random() - 0.5) * 6
+            );
+          }
+        } else {
+          b.onAircraft = false;
+          b.isDropping = true;
+          b.hasParachute = true;
+        }
+        if (b.rig) b.rig.root.visible = false;
+        continue;
+      }
+
       // Parachute drop phase
       if (b.isDropping) {
         const gy = Math.max(WATER_LEVEL + 0.5, getWalkableGroundHeight(b.position.x, b.position.z));
-        b.position.y -= 9.5 * ldt;
-        b.position.x += (b.targetPos.x - b.position.x) * 0.2 * ldt;
-        b.position.z += (b.targetPos.z - b.position.z) * 0.2 * ldt;
+        b.position.y -= 10.5 * ldt;
+        b.position.x += (b.targetPos.x - b.position.x) * 0.42 * ldt;
+        b.position.z += (b.targetPos.z - b.position.z) * 0.42 * ldt;
         if (b.position.y <= gy) {
           b.position.y = gy;
           b.isDropping = false;
           b.hasParachute = false;
         }
         if (b.rig) {
+          b.rig.root.visible = true;
           b.rig.root.position.copy(b.position);
           b.rig.root.rotation.y = b.yaw;
           b.rig.update(ldt, {
             moveSpeed: 5, maxSpeed: 8, stance: 'stand', isGrounded: false,
             isAiming: false, isDropping: true, hasParachute: true, inVehicle: false,
-            reloadProgress: 0, recoilKick: 0, dead: false, aimPitch: 0,
+            reloadProgress: 0, recoilKick: 0, dead: false, aimPitch: 0, unarmed: true,
           });
         }
         continue;
@@ -305,17 +388,120 @@ export class BotManager {
       let targetDist = diff.detectRange;
       const bEye = new THREE.Vector3(b.position.x, b.position.y + 1.5, b.position.z);
 
-      if (playerAlive && distToPlayer < diff.detectRange) {
+      // REAL RELOAD (consumes reserveAmmo — zero free bullets!)
+      if (b.reloadTimer > 0) {
+        b.reloadTimer -= ldt;
+        if (b.reloadTimer <= 0 && b.hasWeapon) {
+          const cap = WEAPONS[b.weaponId].magSize;
+          const load = Math.min(cap, b.reserveAmmo);
+          b.ammoInMag = load;
+          b.reserveAmmo = Math.max(0, b.reserveAmmo - load);
+          if (b.weaponId === b.primaryWeapon) b.primaryAmmo = load;
+          else if (b.weaponId === b.secondaryWeapon) b.secondaryAmmo = load;
+        }
+      }
+      // REAL SELF-HEALING (consumes collected medkits!)
+      if (b.healTimer > 0) {
+        b.healTimer -= ldt;
+        if (b.healTimer <= 0 && b.medkits > 0) {
+          b.medkits--;
+          b.health = Math.min(100, b.health + 55);
+        }
+      } else if (b.health < 48 && b.medkits > 0 && !engagePlayer && !targetBot) {
+        b.healTimer = 2.6;
+        b.state = 'heal';
+      }
+
+      // SMART UTILITY LOOTING: bots start empty-handed and evaluate weapons, armor, ammo, meds & grenades!
+      if (loot && (!b.hasWeapon || b.reserveAmmo < 36 || b.armorLevel === 0 || b.medkits === 0 || b.state === 'loot')) {
+        let bestItem: import('./types').LootItem | null = null;
+        let bestScore = 0;
+        let bestDist = profile.lootRadius;
+        const curWepScore = b.primaryWeapon ? weaponTierScore(b.primaryWeapon) : 0;
+
+        for (const it of loot.items) {
+          if (it.collected) continue;
+          const d = b.position.distanceTo(it.position);
+          if (d > profile.lootRadius) continue;
+          const util = evaluateLootUtility({
+            kind: it.kind,
+            hasPrimary: !!b.primaryWeapon,
+            hasSecondary: !!b.secondaryWeapon,
+            currentBestScore: curWepScore,
+            weaponId: it.weaponId,
+            level: it.level,
+            currentArmor: b.armor,
+            medkits: b.medkits,
+            grenades: b.grenades,
+            reserveAmmo: b.reserveAmmo,
+          });
+          if (util <= 0) continue;
+          const rankScore = util - d * 0.4;
+          if (rankScore > bestScore) {
+            bestScore = rankScore;
+            bestItem = it;
+            bestDist = d;
+          }
+        }
+
+        if (bestItem) {
+          if (!b.hasWeapon) {
+            b.targetPos.copy(bestItem.position);
+            b.state = 'loot';
+          }
+          if (bestDist < 3.0) {
+            if (bestItem.kind === 'weapon' && bestItem.weaponId) {
+              const mag = WEAPONS[bestItem.weaponId].magSize;
+              if (!b.primaryWeapon) {
+                b.primaryWeapon = bestItem.weaponId;
+                b.primaryAmmo = mag;
+                b.weaponId = bestItem.weaponId;
+                b.ammoInMag = mag;
+              } else if (!b.secondaryWeapon) {
+                b.secondaryWeapon = bestItem.weaponId;
+                b.secondaryAmmo = mag;
+              } else if (weaponTierScore(bestItem.weaponId) > curWepScore) {
+                b.primaryWeapon = bestItem.weaponId;
+                b.primaryAmmo = mag;
+                b.weaponId = bestItem.weaponId;
+                b.ammoInMag = mag;
+              }
+              b.reserveAmmo += mag; // realistic mag starter picked up with gun
+              b.hasWeapon = true;
+              if (b.rig) {
+                b.rig.setWeapon(b.weaponId);
+                b.rig.playAction('pickup');
+              }
+            } else if (bestItem.kind === 'ammo') {
+              b.reserveAmmo += bestItem.amount || 30;
+            } else if (bestItem.kind === 'armor' && bestItem.level) {
+              b.armorLevel = Math.max(b.armorLevel, bestItem.level);
+              b.armor = Math.max(b.armor, bestItem.level === 3 ? 100 : bestItem.level === 2 ? 70 : 45);
+            } else if (bestItem.kind === 'helmet' && bestItem.level) {
+              b.helmetLevel = Math.max(b.helmetLevel, bestItem.level);
+            } else if (bestItem.kind === 'medkit' || bestItem.kind === 'firstaid' || bestItem.kind === 'bandage') {
+              b.medkits += 1;
+            } else if (bestItem.kind === 'grenade') {
+              b.grenades += 1;
+            }
+            loot.collect(bestItem);
+          }
+        }
+      }
+
+      // Only engage in gunfire if the bot has actually looted a weapon!
+      if (b.hasWeapon && playerAlive && distToPlayer < effDetectRange) {
         const pH = playerStance === 'prone' ? 0.5 : playerStance === 'crouch' ? 1.05 : 1.45;
         const pEye = new THREE.Vector3(playerPos.x, playerPos.y + pH, playerPos.z);
-        if (distToPlayer < 18 || collision.hasLineOfSight(bEye, pEye)) {
+        const blockedBySmoke = isSmokeObscured ? isSmokeObscured(bEye, pEye) : false;
+        if (!blockedBySmoke && (distToPlayer < 18 || collision.hasLineOfSight(bEye, pEye))) {
           engagePlayer = true;
           targetDist = distToPlayer;
         }
       }
 
-      // Bot-vs-bot encounter (keeps match alive & exciting like real Battle Royale!)
-      if (!engagePlayer && Math.random() < (isClose ? 0.25 : 0.08)) {
+      // Bot-vs-bot encounter (only armed bots can shoot!)
+      if (b.hasWeapon && !engagePlayer && Math.random() < (isClose ? 0.25 : 0.08)) {
         for (let k = 0; k < 6; k++) {
           const other = aliveBots[Math.floor(Math.random() * aliveBots.length)];
           if (!other || other === b || other.isDropping) continue;
@@ -336,26 +522,68 @@ export class BotManager {
       b.stance = 'stand';
 
       if (engagePlayer) {
-        b.state = 'combat';
-        isAiming = true;
-        b.reactionTimer += ldt;
+        // Range-aware weapon switching among owned guns with remaining ammo!
+        const bestWep = selectBestWeaponForDistance(
+          b.primaryWeapon, b.primaryAmmo + b.reserveAmmo,
+          b.secondaryWeapon, b.secondaryAmmo + b.reserveAmmo,
+          targetDist
+        );
+        if (bestWep && bestWep !== b.weaponId) {
+          b.weaponId = bestWep;
+          b.ammoInMag = bestWep === b.primaryWeapon ? b.primaryAmmo : b.secondaryAmmo;
+          if (b.rig) b.rig.setWeapon(bestWep);
+        }
+
         const dx = playerPos.x - b.position.x;
         const dz = playerPos.z - b.position.z;
         b.yaw = Math.atan2(-dx, -dz);
+        b.reactionTimer += ldt;
 
-        // Tactical strafe & crouch at mid-range
-        const strafe = new THREE.Vector3(-dz, 0, dx).normalize().multiplyScalar(b.strafeDir * diff.strafeSkill);
-        moveVec.add(strafe);
-        if (targetDist > 42) {
-          moveVec.add(new THREE.Vector3(dx, 0, dz).normalize().multiplyScalar(0.5));
-        } else if (targetDist < 12) {
-          moveVec.add(new THREE.Vector3(-dx, 0, -dz).normalize().multiplyScalar(0.4));
+        // Tactical low-HP retreat & cover seeking vs Flanking vs Combat Strafe
+        if (b.health < 36 && b.medkits > 0) {
+          b.state = 'retreat';
+          b.stance = 'crouch';
+          moveVec.add(new THREE.Vector3(-dx, 0, -dz).normalize().multiplyScalar(0.85));
+          moveVec.add(new THREE.Vector3(-dz, 0, dx).normalize().multiplyScalar(b.strafeDir * 0.55));
+          moveSpeed = 4.4;
+          isAiming = false;
+        } else {
+          b.state = Math.random() < profile.flankChance * 0.08 ? 'flank' : 'combat';
+          isAiming = true;
+          const strafe = new THREE.Vector3(-dz, 0, dx).normalize().multiplyScalar(b.strafeDir * (b.state === 'flank' ? 1.0 : diff.strafeSkill));
+          moveVec.add(strafe);
+          if (targetDist > 42) {
+            moveVec.add(new THREE.Vector3(dx, 0, dz).normalize().multiplyScalar(0.5));
+          } else if (targetDist < 12) {
+            moveVec.add(new THREE.Vector3(-dx, 0, -dz).normalize().multiplyScalar(0.4));
+          }
+          if (b.health < 55 || profile.coverPreference > 0.7) b.stance = b.health < 45 ? 'crouch' : 'stand';
+          moveSpeed = b.stance === 'crouch' ? 2.8 : 4.2;
         }
-        if (b.health < 45) b.stance = 'crouch';
-        moveSpeed = b.stance === 'crouch' ? 2.8 : 4.2;
 
-        // Shoot at player
-        if (b.reactionTimer >= diff.reactionTime && b.fireCooldown <= 0) {
+        // Strategic Frag Grenade throw when bot owns grenades & target at mid range
+        if (
+          onThrowGrenade &&
+          b.grenades > 0 &&
+          b.grenadeCooldown <= 0 &&
+          targetDist > 12 &&
+          targetDist < 34 &&
+          Math.random() < profile.grenadeChance * ldt * 0.5
+        ) {
+          b.grenades--;
+          b.grenadeCooldown = 9.0;
+          const gDir = new THREE.Vector3(dx, 0.25, dz).normalize();
+          onThrowGrenade(bEye, gDir);
+        }
+
+        // Shoot at player (respects reload timer & real ammo mag!)
+        if (isAiming && b.reactionTimer >= diff.reactionTime && b.fireCooldown <= 0 && b.reloadTimer <= 0 && b.healTimer <= 0 && b.ammoInMag > 0) {
+          b.ammoInMag--;
+          if (b.weaponId === b.primaryWeapon) b.primaryAmmo = b.ammoInMag;
+          else if (b.weaponId === b.secondaryWeapon) b.secondaryAmmo = b.ammoInMag;
+          if (b.ammoInMag <= 0 && b.reserveAmmo > 0) {
+            b.reloadTimer = 2.2;
+          }
           const w = WEAPONS[b.weaponId];
           b.fireCooldown = Math.max(0.22, (1 / (w.fireRate * diff.fireRateMult)) * (1.2 + Math.random() * 0.7));
           b.recoilKick = 1.0;
@@ -366,8 +594,15 @@ export class BotManager {
           const shotDir = applySpread(dir, spread);
 
           const muzzle = b.rig ? b.rig.getMuzzleWorldPosition(new THREE.Vector3()) : bEye;
-          if (b.rig) b.rig.triggerMuzzleFlash();
-          audio.playGunshot(b.weaponId, distToPlayer);
+          if (b.rig) {
+            b.rig.triggerMuzzleFlash();
+            b.rig.playAction('shoot');
+            effects.spawnSmokePuff(muzzle);
+            const rDir = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), b.yaw);
+            effects.spawnShellCasing(muzzle.clone().addScaledVector(rDir, 0.05), rDir, b.position.y);
+          }
+          const occHit = collision.raycastWorld(bEye, new THREE.Vector3().subVectors(pEye, bEye).normalize(), Math.max(0.5, distToPlayer - 0.5), true);
+          audio.playGunshot(b.weaponId, distToPlayer, false, muzzle, occHit.hit && occHit.distance < distToPlayer - 1.0);
 
           const pHit = rayHitCharacter(bEye, shotDir, w.range, playerPos, 1.75, 0.55);
           if (pHit.hit) {
@@ -390,9 +625,15 @@ export class BotManager {
           b.fireCooldown = 0.75 + Math.random() * 0.9;
           b.recoilKick = 1.0;
           const muzzle = b.rig ? b.rig.getMuzzleWorldPosition(new THREE.Vector3()) : bEye;
-          if (b.rig) b.rig.triggerMuzzleFlash();
+          if (b.rig) {
+            b.rig.triggerMuzzleFlash();
+            b.rig.playAction('shoot');
+            effects.spawnSmokePuff(muzzle);
+            const rDir = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), b.yaw);
+            effects.spawnShellCasing(muzzle.clone().addScaledVector(rDir, 0.05), rDir, b.position.y);
+          }
           if (isClose) {
-            audio.playGunshot(b.weaponId, distToPlayer);
+            audio.playGunshot(b.weaponId, distToPlayer, false, muzzle, false);
             effects.spawnTracer(muzzle, targetBot.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xffcf88);
           }
           if (Math.random() < 0.42) {
@@ -448,12 +689,29 @@ export class BotManager {
         const col = collision.resolveCharacter(b.position, 0.45, 1.75, baseY, 0.7);
         b.position.y = col.groundY;
         if (col.collided) {
-          // Sidestep obstacle
-          b.targetPos.x += (Math.random() - 0.5) * 18;
-          b.targetPos.z += (Math.random() - 0.5) * 18;
+          // Intelligent perpendicular escape steering (avoids getting stuck inside doors/rocks!)
+          const esc = computeUnstuckDirection(b.targetPos.x - b.position.x, b.targetPos.z - b.position.z, b.escapeSide);
+          b.targetPos.x = b.position.x + esc.x * 16;
+          b.targetPos.z = b.position.z + esc.z * 16;
         }
       } else {
         b.position.y = baseY;
+      }
+
+      // Stuck detector: if bot tries to move but stays pinned for > 1.4s, flip escape direction!
+      if (moveVec.lengthSq() > 0.1 && !isAiming) {
+        b.stuckTimer += ldt;
+        if (b.stuckTimer >= 1.4) {
+          if (Math.hypot(b.position.x - b.lastCheckX, b.position.z - b.lastCheckZ) < 0.7) {
+            b.escapeSide = b.escapeSide === 1 ? -1 : 1;
+            const esc = computeUnstuckDirection(b.targetPos.x - b.position.x, b.targetPos.z - b.position.z, b.escapeSide);
+            b.targetPos.x = THREE.MathUtils.clamp(b.position.x + esc.x * 22, -WORLD_HALF + 20, WORLD_HALF - 20);
+            b.targetPos.z = THREE.MathUtils.clamp(b.position.z + esc.z * 22, -WORLD_HALF + 20, WORLD_HALF - 20);
+          }
+          b.lastCheckX = b.position.x;
+          b.lastCheckZ = b.position.z;
+          b.stuckTimer = 0;
+        }
       }
 
       if (b.rig) {
@@ -468,12 +726,14 @@ export class BotManager {
           isDropping: false,
           hasParachute: false,
           inVehicle: false,
-          reloadProgress: 0,
+          reloadProgress: b.reloadTimer > 0 ? 1 - b.reloadTimer / 2.2 : 0,
           recoilKick: b.recoilKick,
           dead: false,
           aimPitch: 0,
           hitFlinch: b.hitFlinch,
           isSprinting: moveSpeed > 5.3,
+          unarmed: !b.hasWeapon,
+          isHealing: b.healTimer > 0,
         });
       }
     }

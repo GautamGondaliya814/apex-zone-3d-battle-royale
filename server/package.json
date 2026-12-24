@@ -1,0 +1,14 @@
+{
+  "name": "apex-zone-multiplayer-server",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Server-authoritative WebSocket multiplayer server for APEX ZONE 3D Battle Royale",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test tests/competitive.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

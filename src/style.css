@@ -1,3 +1,16 @@
+:root {
+  --ui-scale: 1;
+  --accent: #f59e0b;
+  --accent-hi: #fbbf24;
+  --accent-glow: rgba(245, 158, 11, 0.38);
+  --surface: rgba(10, 15, 24, 0.86);
+  --surface-strong: rgba(12, 18, 28, 0.96);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-accent: rgba(245, 158, 11, 0.5);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -9,9 +22,10 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0b0f14;
-  color: #f8fafc;
+  background: #080c12;
+  color: var(--text-main);
   font-family: 'Rajdhani', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 #game-canvas {
@@ -27,6 +41,128 @@ html, body {
   inset: 0;
   pointer-events: none;
   z-index: 10;
+  zoom: var(--ui-scale, 1);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 2px;
+}
+
+@keyframes modalPop {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes sheenSweep {
+  0% { transform: translateX(-130%) skewX(-20deg); }
+  100% { transform: translateX(220%) skewX(-20deg); }
+}
+
+@keyframes statusPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.inv-slot[draggable='true'] {
+  cursor: grab;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.inv-slot[draggable='true']:active {
+  cursor: grabbing;
+  transform: scale(0.98);
+}
+
+.inv-slot.drag-over {
+  border-color: #38bdf8 !important;
+  background: rgba(56, 189, 248, 0.18) !important;
+  box-shadow: inset 0 0 18px rgba(56, 189, 248, 0.25);
+}
+
+.cmp-bar {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 1px;
+  overflow: hidden;
+  flex: 1;
+}
+
+.cmp-bar > span {
+  display: block;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+/* ====== PC LOADING SCREEN & SMOOTH TRANSITIONS ====== */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 35% 30%, #172334 0%, #090d14 70%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  z-index: 100;
+  animation: fadeIn 0.25s ease;
+}
+
+.loading-card {
+  width: min(520px, 90vw);
+  padding: 36px 40px;
+  background: rgba(12, 18, 28, 0.92);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+}
+
+.loading-bar {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.loading-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #d97706 0%, #fbbf24 100%);
+  transition: width 0.3s ease;
+}
+
+.loading-tip {
+  margin-top: 18px;
+  padding: 10px 12px;
+  background: rgba(30, 41, 59, 0.65);
+  border-left: 3px solid #f59e0b;
+  font-size: 13px;
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 34, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(245, 158, 11, 0.45);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.75);
 }
 
 .interactive {
@@ -48,6 +184,7 @@ html, body {
 
 .brand-block {
   max-width: 520px;
+  animation: slideInLeft 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand-kicker {
@@ -92,12 +229,14 @@ html, body {
 }
 
 .btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(15, 23, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 21, 32, 0.76);
   color: #f8fafc;
   font-family: 'Rajdhani', sans-serif;
   font-size: 19px;
@@ -106,9 +245,27 @@ html, body {
   text-transform: uppercase;
   padding: 13px 22px;
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  backdrop-filter: blur(10px) saturate(130%);
+  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  transform: translateX(-140%) skewX(-20deg);
+  pointer-events: none;
+}
+
+.btn:hover::after {
+  animation: sheenSweep 0.52s ease;
+}
+
+.btn:active {
+  transform: scale(0.97) translateX(2px);
 }
 
 .btn:hover {
@@ -172,24 +329,26 @@ html, body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(6, 10, 16, 0.68);
-  backdrop-filter: blur(6px);
+  background: rgba(5, 9, 15, 0.72);
+  backdrop-filter: blur(10px) saturate(120%);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
   z-index: 40;
+  animation: fadeIn 0.18s ease;
 }
 
 .modal-card {
   width: min(680px, 92vw);
   max-height: 86vh;
   overflow-y: auto;
-  background: rgba(14, 20, 29, 0.95);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(12, 18, 28, 0.96);
+  border: 1px solid rgba(245, 158, 11, 0.48);
   padding: 26px 30px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+  animation: modalPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .modal-header {

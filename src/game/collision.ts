@@ -172,59 +172,77 @@ export class CollisionWorld {
     dx: number, dy: number, dz: number,
     b: AABB,
     maxDist: number
-  ): number {
+  ): { t: number; nx: number; ny: number; nz: number } | null {
     let tmin = 0;
     let tmax = maxDist;
+    let nx = 0, ny = 0, nz = 0;
 
     if (Math.abs(dx) < 1e-6) {
-      if (ox < b.minX || ox > b.maxX) return -1;
+      if (ox < b.minX || ox > b.maxX) return null;
     } else {
       const inv = 1 / dx;
       let t1 = (b.minX - ox) * inv;
       let t2 = (b.maxX - ox) * inv;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      tmin = Math.max(tmin, t1);
+      let nSign = -1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; nSign = 1; }
+      if (t1 > tmin) { tmin = t1; nx = nSign; ny = 0; nz = 0; }
       tmax = Math.min(tmax, t2);
-      if (tmin > tmax) return -1;
+      if (tmin > tmax) return null;
     }
 
     if (Math.abs(dy) < 1e-6) {
-      if (oy < b.minY || oy > b.maxY) return -1;
+      if (oy < b.minY || oy > b.maxY) return null;
     } else {
       const inv = 1 / dy;
       let t1 = (b.minY - oy) * inv;
       let t2 = (b.maxY - oy) * inv;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      tmin = Math.max(tmin, t1);
+      let nSign = -1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; nSign = 1; }
+      if (t1 > tmin) { tmin = t1; nx = 0; ny = nSign; nz = 0; }
       tmax = Math.min(tmax, t2);
-      if (tmin > tmax) return -1;
+      if (tmin > tmax) return null;
     }
 
     if (Math.abs(dz) < 1e-6) {
-      if (oz < b.minZ || oz > b.maxZ) return -1;
+      if (oz < b.minZ || oz > b.maxZ) return null;
     } else {
       const inv = 1 / dz;
       let t1 = (b.minZ - oz) * inv;
       let t2 = (b.maxZ - oz) * inv;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      tmin = Math.max(tmin, t1);
+      let nSign = -1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; nSign = 1; }
+      if (t1 > tmin) { tmin = t1; nx = 0; ny = 0; nz = nSign; }
       tmax = Math.min(tmax, t2);
-      if (tmin > tmax) return -1;
+      if (tmin > tmax) return null;
     }
 
-    return tmin >= 0 && tmin <= maxDist ? tmin : -1;
+    if (tmin >= 0 && tmin <= maxDist) {
+      return { t: tmin, nx, ny, nz };
+    }
+    return null;
   }
 
-  // World raycast against solid AABBs + sampled terrain surface
+  // World raycast against solid AABBs + sampled terrain surface (returns exact face normal & material tag!)
   public raycastWorld(
     origin: THREE.Vector3,
     dir: THREE.Vector3,
     maxDist: number,
     skipTerrain = false
-  ): { hit: boolean; distance: number; point: THREE.Vector3; surface: 'wall' | 'terrain' | 'none' } {
+  ): {
+    hit: boolean;
+    distance: number;
+    point: THREE.Vector3;
+    normal: THREE.Vector3;
+    surface: 'wall' | 'terrain' | 'none';
+    tag?: AABB['tag'];
+    thickness: number;
+  } {
     let bestT = maxDist;
     let hit = false;
     let surface: 'wall' | 'terrain' | 'none' = 'none';
+    let bestTag: AABB['tag'] | undefined;
+    let bestThickness = 1.0;
+    const bestNormal = new THREE.Vector3(0, 1, 0);
 
     // Step along grid cells covered by ray
     const checked = new Set<AABB>();
@@ -243,11 +261,16 @@ export class CollisionWorld {
             const b = arr[i];
             if (checked.has(b)) continue;
             checked.add(b);
-            const t = this.rayAABB(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, b, bestT);
-            if (t >= 0 && t < bestT) {
-              bestT = t;
+            const res = this.rayAABB(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, b, bestT);
+            if (res && res.t >= 0 && res.t < bestT) {
+              bestT = res.t;
               hit = true;
               surface = 'wall';
+              bestTag = b.tag;
+              bestNormal.set(res.nx, res.ny, res.nz);
+              if (Math.abs(res.nx) > 0.5) bestThickness = b.maxX - b.minX;
+              else if (Math.abs(res.ny) > 0.5) bestThickness = b.maxY - b.minY;
+              else bestThickness = b.maxZ - b.minZ;
             }
           }
         }
@@ -265,7 +288,6 @@ export class CollisionWorld {
         const pz = origin.z + dir.z * t;
         const gh = getTerrainHeight(px, pz);
         if (py <= gh) {
-          // Binary refine
           let lo = prevT;
           let hi = t;
           for (let k = 0; k < 5; k++) {
@@ -278,6 +300,9 @@ export class CollisionWorld {
           bestT = hi;
           hit = true;
           surface = 'terrain';
+          bestTag = undefined;
+          bestNormal.set(0, 1, 0);
+          bestThickness = 10;
           break;
         }
         prevT = t;
@@ -292,7 +317,10 @@ export class CollisionWorld {
         origin.y + dir.y * bestT,
         origin.z + dir.z * bestT
       ),
+      normal: bestNormal,
       surface,
+      tag: bestTag,
+      thickness: bestThickness,
     };
   }
 

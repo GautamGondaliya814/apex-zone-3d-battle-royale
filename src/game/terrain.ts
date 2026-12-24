@@ -44,13 +44,13 @@ export function getRiverHalfWidth(z: number): number {
 }
 
 export function isBridgeDeckAt(x: number, z: number): boolean {
-  // Three main bridges crossing the river
-  const bridgeZs = [-140, 2, 145];
+  // Four main highway bridges crossing the river
+  const bridgeZs = [-225, 2, 145, 265];
   for (const bz of bridgeZs) {
-    if (Math.abs(z - bz) <= 6.2) {
+    if (Math.abs(z - bz) <= 6.8) {
       const rx = getRiverCenterX(bz);
       const rw = getRiverHalfWidth(bz);
-      if (Math.abs(x - rx) <= rw + 12) {
+      if (Math.abs(x - rx) <= rw + 14) {
         return true;
       }
     }
@@ -63,16 +63,20 @@ export function getBridgeHeight(): number {
 }
 
 export function getRoadFactor(x: number, z: number): number {
-  // Main east-west road at z=2, north-south road near x=-18, ring/spur roads
+  // Main highway cross-network connecting all 12 POIs
   const d1 = Math.abs(z - 2);
   const d2 = Math.abs(x + 18);
-  const d3 = Math.abs(z + 140);
+  const d3 = Math.abs(z + 225);
   const d4 = Math.abs(z - 145);
+  const d5 = Math.abs(z - 265);
+  const d6 = Math.abs(x + 215);
   let minD = Math.min(d1, d2);
-  if (x > -180 && x < 185) minD = Math.min(minD, d3);
-  if (x > -165 && x < 175) minD = Math.min(minD, d4);
-  if (minD < 5.5) return 1;
-  if (minD < 9.5) return 1 - (minD - 5.5) / 4;
+  if (x > -280 && x < 280) minD = Math.min(minD, d3);
+  if (x > -240 && x < 260) minD = Math.min(minD, d4);
+  if (x > -265 && x < 265) minD = Math.min(minD, d5);
+  if (z > -260 && z < 280) minD = Math.min(minD, d6);
+  if (minD < 6.0) return 1;
+  if (minD < 10.5) return 1 - (minD - 6.0) / 4.5;
   return 0;
 }
 
@@ -88,22 +92,22 @@ export function getTerrainHeight(x: number, z: number): number {
   const n2 = fbm(x * 0.018 - 3.1, z * 0.018 + 7.2, 3);
   let h = (n1 - 0.36) * 20 + (n2 - 0.5) * 4.5;
 
-  // Scenic mountain ridges along outer ring & north-west / north-east corners
+  // Scenic mountain ridges along outer ring (scaled for 1120m island!)
   const distFromCenter = Math.hypot(x, z);
-  const rim = smoothstep(235, 345, distFromCenter);
-  const peakNoise = fbm(x * 0.012 + 2.5, z * 0.012 + 6.4, 3);
-  h += rim * (14 + peakNoise * 38);
+  const rim = smoothstep(375, 535, distFromCenter);
+  const peakNoise = fbm(x * 0.009 + 2.5, z * 0.009 + 6.4, 3);
+  h += rim * (16 + peakNoise * 44);
 
   // Island edge drops gently to coastal water past WORLD_HALF
   const islandEdge = Math.max(Math.abs(x), Math.abs(z));
-  if (islandEdge > WORLD_HALF - 28) {
-    const t = smoothstep(WORLD_HALF - 28, WORLD_HALF + 20, islandEdge);
-    h = h * (1 - t) + (WATER_LEVEL - 4.5) * t;
+  if (islandEdge > WORLD_HALF - 34) {
+    const t = smoothstep(WORLD_HALF - 34, WORLD_HALF + 28, islandEdge);
+    h = h * (1 - t) + (WATER_LEVEL - 4.8) * t;
   }
 
-  // Distinct northern ridge behind Radar Outpost
-  const northRidge = Math.exp(-((z + 255) ** 2) / 2800 - ((x + 120) ** 2) / 8000);
-  h += northRidge * 28;
+  // Distinct northern mountain ridge behind Radar Outpost
+  const northRidge = Math.exp(-((z + 435) ** 2) / 4200 - ((x + 140) ** 2) / 14000);
+  h += northRidge * 32;
 
   // Flatten POIs smoothly so buildings sit firmly on level ground
   for (let i = 0; i < POIS.length; i++) {

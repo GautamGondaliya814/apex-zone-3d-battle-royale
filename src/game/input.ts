@@ -1,3 +1,23 @@
+import { KeyBindings } from './types';
+
+const CANONICAL_CODES: Record<keyof KeyBindings, string> = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  sprint: 'ShiftLeft',
+  jump: 'Space',
+  crouch: 'KeyC',
+  prone: 'KeyZ',
+  reload: 'KeyR',
+  interact: 'KeyE',
+  map: 'KeyM',
+  inventory: 'Tab',
+  shoulder: 'KeyX',
+  fireMode: 'KeyB',
+  cameraToggle: 'KeyV',
+};
+
 export class InputManager {
   public keys = new Set<string>();
   private justPressed = new Set<string>();
@@ -9,7 +29,12 @@ export class InputManager {
   public wheelDelta = 0;
   public pointerLocked = false;
   private sensitivity = 1.0;
+  private adsSensitivity = 0.78;
+  private scopeSensitivity = 0.55;
+  private sensMode: 'hip' | 'ads' | 'scope' = 'hip';
   private invertY = false;
+  private gameplayActive = false;
+  private bindMap = new Map<string, string>(); // userKeyCode -> canonicalGameCode
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -19,12 +44,45 @@ export class InputManager {
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onWindowBlur);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
   }
 
-  public setSettings(sensitivity: number, invertY: boolean): void {
+  public setSettings(
+    sensitivity: number,
+    invertY: boolean,
+    adsSensitivity = 0.78,
+    scopeSensitivity = 0.55
+  ): void {
     this.sensitivity = sensitivity;
     this.invertY = invertY;
+    this.adsSensitivity = adsSensitivity;
+    this.scopeSensitivity = scopeSensitivity;
+  }
+
+  public setSensitivityMode(mode: 'hip' | 'ads' | 'scope'): void {
+    this.sensMode = mode;
+  }
+
+  public setGameplayActive(active: boolean): void {
+    this.gameplayActive = active;
+  }
+
+  public setKeybinds(kb?: KeyBindings): void {
+    this.bindMap.clear();
+    if (!kb) return;
+    (Object.keys(CANONICAL_CODES) as (keyof KeyBindings)[]).forEach((action) => {
+      const bound = kb[action];
+      const canonical = CANONICAL_CODES[action];
+      if (bound && canonical && bound !== canonical) {
+        this.bindMap.set(bound, canonical);
+      }
+    });
+  }
+
+  private mapCode(code: string): string {
+    return this.bindMap.get(code) ?? code;
   }
 
   public requestLock(): void {
@@ -44,6 +102,14 @@ export class InputManager {
     }
   }
 
+  private onWindowBlur = (): void => {
+    this.keys.clear();
+    this.justPressed.clear();
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+    this.leftJustPressed = false;
+  };
+
   private onPointerLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.canvas;
     if (!this.pointerLocked) {
@@ -53,22 +119,36 @@ export class InputManager {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) {
-      if (this.pointerLocked) e.preventDefault();
+    // Do not intercept keystrokes while typing in inputs/selects
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (
+      (this.pointerLocked || this.gameplayActive) &&
+      ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)
+    ) {
+      e.preventDefault();
     }
-    if (!this.keys.has(e.code)) {
-      this.justPressed.add(e.code);
+    const mapped = this.mapCode(e.code);
+    if (!this.keys.has(mapped)) {
+      this.justPressed.add(mapped);
     }
-    this.keys.add(e.code);
+    this.keys.add(mapped);
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
+    this.keys.delete(this.mapCode(e.code));
   };
 
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.pointerLocked) return;
-    const scale = 0.0022 * this.sensitivity;
+    const modeMult =
+      this.sensMode === 'scope'
+        ? this.scopeSensitivity
+        : this.sensMode === 'ads'
+        ? this.adsSensitivity
+        : 1.0;
+    const scale = 0.0022 * this.sensitivity * modeMult;
     this.mouseDeltaX += e.movementX * scale;
     this.mouseDeltaY += e.movementY * scale * (this.invertY ? -1 : 1);
   };
@@ -94,7 +174,7 @@ export class InputManager {
   };
 
   private onContextMenu = (e: MouseEvent): void => {
-    if (this.pointerLocked) e.preventDefault();
+    if (this.pointerLocked || this.gameplayActive) e.preventDefault();
   };
 
   public isDown(code: string): boolean {
@@ -144,6 +224,8 @@ export class InputManager {
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('contextmenu', this.onContextMenu);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onWindowBlur);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
   }
 }

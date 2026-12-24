@@ -1,31 +1,55 @@
 import * as THREE from 'three';
 
-export type GamePhase = 'menu' | 'dropping' | 'playing' | 'paused' | 'victory' | 'defeat';
+export type GamePhase = 'menu' | 'countdown' | 'aircraft' | 'dropping' | 'playing' | 'paused' | 'victory' | 'defeat';
 
 export type WeaponId =
   | 'm416'
   | 'akm'
   | 'kar98k'
+  | 'sks'
   | 's12k'
   | 'ump45'
+  | 'm249'
   | 'p92'
-  | 'grenade';
+  | 'revolver'
+  | 'knife'
+  | 'grenade'
+  | 'smoke';
 
-export type WeaponCategory = 'ar' | 'sniper' | 'shotgun' | 'smg' | 'pistol' | 'grenade';
+export type WeaponCategory = 'ar' | 'sniper' | 'dmr' | 'shotgun' | 'smg' | 'lmg' | 'pistol' | 'melee' | 'grenade';
 
-export type AmmoType = '5.56mm' | '7.62mm' | '12g' | '9mm' | 'frag';
+export type FireMode = 'auto' | 'burst' | 'single';
+
+export type ScopeType = 'iron' | 'reddot' | 'holo' | '2x' | '3x' | '4x' | '6x' | '8x';
+
+export type AmmoType = '5.56mm' | '7.62mm' | '12g' | '9mm' | 'frag' | 'smoke';
 
 export type Stance = 'stand' | 'crouch' | 'prone';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
-export type WeatherMode = 'clear' | 'overcast' | 'sunset' | 'fog' | 'storm' | 'night';
+export type WeatherMode =
+  | 'clear'
+  | 'overcast'
+  | 'light_rain'
+  | 'storm'
+  | 'fog'
+  | 'mist'
+  | 'windy'
+  | 'snow'
+  | 'sandstorm'
+  | 'sunset'
+  | 'night'
+  | 'cycle'
+  | 'dynamic';
 
 export type CameraPerspective = 'tpp' | 'fpp';
 
-export type VehicleType = 'car' | 'jeep' | 'motorcycle';
+export type VehicleType = 'car' | 'jeep' | 'pickup' | 'motorcycle' | 'buggy' | 'boat';
+
+export type TeamMode = 'solo' | 'duo' | 'squad';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -50,6 +74,8 @@ export interface WeaponDef {
   hasScope: boolean;
   scopeZoomLabel?: string;
   automatic: boolean;
+  supportedModes: FireMode[];
+  bulletDrop: number; // m/s^2 gravity drop factor for long-range shots
   color: string;
 }
 
@@ -71,23 +97,92 @@ export interface CharacterPreset {
   swatch: string;
 }
 
+export interface KeyBindings {
+  forward: string;
+  backward: string;
+  left: string;
+  right: string;
+  sprint: string;
+  jump: string;
+  crouch: string;
+  prone: string;
+  reload: string;
+  interact: string;
+  map: string;
+  inventory: string;
+  shoulder: string;
+  fireMode: string;
+  cameraToggle: string;
+}
+
+export interface MapMarker {
+  x: number;
+  z: number;
+  label: string;
+  color: string;
+}
+
 export interface GameSettings {
   difficulty: Difficulty;
   quality: GraphicsQuality;
   weather: WeatherMode;
-  matchSize: number; // total players including human (24 / 50 / 100)
+  matchSize: number; // total players including human (20)
   sensitivity: number; // 0.3 - 2.5
-  volume: number; // 0 - 1
+  adsSensitivity?: number; // 0.3 - 2.0
+  scopeSensitivity?: number; // 0.2 - 1.8
+  volume: number; // 0 - 1 (master)
+  muted?: boolean;
+  footstepsVolume?: number;
+  weaponsVolume?: number;
+  environmentVolume?: number;
+  vehiclesVolume?: number;
+  musicVolume?: number;
+  voiceVolume?: number;
   invertY: boolean;
   cameraMode: CameraPerspective;
   selectedCharacterId: string;
   playerName: string;
   showControlsHint: boolean;
+  resolutionScale?: number;
+  viewDistance?: number; // 500 - 1400
+  textureQuality?: 'low' | 'medium' | 'high';
+  vegetationDensity?: number; // 0.25 - 1.0
+  effectsQuality?: 'low' | 'medium' | 'high';
+  reflectionQuality?: 'low' | 'medium' | 'high';
+  postProcessing?: boolean;
+  motionBlur?: boolean;
+  antialias?: boolean;
+  vsync?: boolean;
+  fullscreen?: boolean;
+  showFps?: boolean;
+  uiScale?: number; // 0.8 - 1.25
+  selectedMapId?: import('./maps').MapId;
+  keybinds?: KeyBindings;
+}
+
+export type MuzzleType = 'none' | 'suppressor' | 'compensator' | 'flash_hider';
+export type GripType = 'none' | 'vertical' | 'angled' | 'lightweight';
+export type MagType = 'none' | 'ext' | 'quickdraw' | 'ext_quick';
+export type StockType = 'none' | 'tactical' | 'adjustable';
+export type AccessoryType = 'none' | 'laser' | 'tactical_light';
+
+export interface WeaponAttachments {
+  scope: ScopeType;
+  suppressor: boolean;
+  extendedMag: boolean;
+  compensator?: boolean;
+  muzzle?: MuzzleType;
+  grip?: GripType;
+  mag?: MagType;
+  stock?: StockType;
+  accessory?: AccessoryType;
 }
 
 export interface WeaponInstance {
   id: WeaponId;
   mag: number;
+  fireMode: FireMode;
+  attachments: WeaponAttachments;
 }
 
 export interface InventoryState {
@@ -95,28 +190,47 @@ export interface InventoryState {
   activeSlot: 0 | 1 | 2;
   ammo: Record<AmmoType, number>;
   grenades: number;
+  smokes: number;
   medkits: number;
+  firstAids: number;
   bandages: number;
+  energyDrinks: number;
+  painkillers: number;
+  syringes?: number;
   armor: number; // 0 - 100
   armorLevel: 0 | 1 | 2 | 3;
   helmet: number; // 0 - 100
   helmetLevel: 0 | 1 | 2 | 3;
+  backpackLevel: 1 | 2 | 3;
+  spareScopes: ScopeType[];
+  spareSuppressors: number;
+  spareExtMags: number;
 }
 
 export type LootKind =
   | 'weapon'
   | 'ammo'
   | 'medkit'
+  | 'firstaid'
   | 'bandage'
+  | 'energydrink'
+  | 'painkiller'
   | 'armor'
   | 'helmet'
-  | 'grenade';
+  | 'backpack'
+  | 'scope'
+  | 'suppressor'
+  | 'extmag'
+  | 'grenade'
+  | 'smoke'
+  | 'deathbox';
 
 export interface LootItem {
   id: number;
   kind: LootKind;
   weaponId?: WeaponId;
   ammoType?: AmmoType;
+  scopeType?: ScopeType;
   amount: number;
   level?: 1 | 2 | 3;
   position: THREE.Vector3;
@@ -131,7 +245,7 @@ export interface LootItem {
 
 export interface POIDef {
   name: string;
-  type: 'military' | 'city' | 'village' | 'warehouse' | 'compound';
+  type: 'military' | 'city' | 'village' | 'warehouse' | 'compound' | 'hospital' | 'gasstation';
   x: number;
   z: number;
   radius: number;
@@ -167,6 +281,9 @@ export interface VehicleSpec {
   brake: number;
   turnRate: number;
   maxHealth: number;
+  maxFuel: number;
+  fuelBurnRate: number; // per second at full throttle
+  isBoat?: boolean;
   halfWidth: number;
   halfLength: number;
   height: number;
@@ -236,6 +353,6 @@ export interface MinimapEntity {
   x: number;
   z: number;
   yaw?: number;
-  type: 'player' | 'bot' | 'vehicle' | 'airdrop' | 'gunshot';
+  type: 'player' | 'bot' | 'teammate' | 'vehicle' | 'airdrop' | 'gunshot';
   color?: string;
 }

@@ -11,7 +11,9 @@ import {
 import { CameraPerspective, CharacterPreset, Stance, WeaponId } from './types';
 import { CharacterRig } from './characterMesh';
 import { CollisionWorld } from './collision';
-import { getWalkableGroundHeight, isInWater } from './terrain';
+import { getRiverCenterX, getRiverHalfWidth, getRoadFactor, getTerrainHeight, getWalkableGroundHeight, isBridgeDeckAt, isInWater } from './terrain';
+import { POIS } from './constants';
+import { SurfaceType } from './audio';
 import { InputManager } from './input';
 import { InventoryManager } from './inventory';
 import { AudioManager } from './audio';
@@ -27,6 +29,7 @@ export class PlayerController {
   public health = 100;
   public maxHealth = 100;
   public stamina = 100;
+  public boost = 0; // 0..100 energy drink / painkiller boost
   public alive = true;
   public isGrounded = false;
   public isSprinting = false;
@@ -46,11 +49,14 @@ export class PlayerController {
   public hitFlinch = 0;
   public landingImpact = 0;
   public grenadeThrowTimer = 0;
+  public vaultTimer = 0;
   public turnRate = 0;
   public healTimer = 0;
-  public healKind: 'medkit' | 'bandage' | null = null;
+  public healKind: 'medkit' | 'firstaid' | 'bandage' | 'energydrink' | 'painkiller' | 'syringe' | null = null;
   public hitMarkerTimer = 0;
   public hitMarkerHeadshot = false;
+  public burstRemaining = 0;
+  public burstTimer = 0;
   private wasGrounded = false;
   private prevYaw = 0;
 
@@ -84,6 +90,7 @@ export class PlayerController {
     this.alive = true;
     this.health = 100;
     this.stamina = 100;
+    this.boost = 0;
     this.stance = 'stand';
     this.isDropping = true;
     this.hasParachute = false;
@@ -95,6 +102,7 @@ export class PlayerController {
     this.pitch = -0.35;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
+    this.burstRemaining = 0;
     this.recoilKick = 0;
     this.screenShake = 0;
     this.damageFlash = 0;
@@ -116,22 +124,40 @@ export class PlayerController {
   public startReload(audio: AudioManager): void {
     if (this.reloadTimer > 0 || this.isDropping || this.currentVehicle) return;
     if (!this.inventory.canReloadActive()) return;
-    const def = WEAPONS[this.getCurrentWeaponId()];
-    this.reloadDuration = def.reloadTime;
-    this.reloadTimer = def.reloadTime;
+    const active = this.inventory.getActiveWeapon();
+    const reloadSec = active ? this.inventory.getEffectiveReloadTime(active) : WEAPONS[this.getCurrentWeaponId()].reloadTime;
+    this.reloadDuration = reloadSec;
+    this.reloadTimer = reloadSec;
     this.healTimer = 0;
     this.healKind = null;
     audio.playReload();
   }
 
-  public startHeal(kind: 'medkit' | 'bandage', audio: AudioManager): boolean {
-    if (this.isDropping || this.currentVehicle || this.health >= 100) return false;
-    if (kind === 'medkit' && this.inventory.state.medkits <= 0) return false;
-    if (kind === 'bandage' && this.inventory.state.bandages <= 0) return false;
+  public startHeal(
+    kind: 'medkit' | 'firstaid' | 'bandage' | 'energydrink' | 'painkiller' | 'syringe',
+    audio: AudioManager
+  ): boolean {
+    if (this.isDropping || this.currentVehicle || this.healTimer > 0) return false;
+    const inv = this.inventory.state;
+    if (kind === 'medkit' && (inv.medkits <= 0 || this.health >= 100)) return false;
+    if (kind === 'firstaid' && (inv.firstAids <= 0 || this.health >= 75)) return false;
+    if (kind === 'bandage' && (inv.bandages <= 0 || this.health >= 75)) return false;
+    if (kind === 'energydrink' && inv.energyDrinks <= 0) return false;
+    if (kind === 'painkiller' && inv.painkillers <= 0) return false;
+    if (kind === 'syringe' && (inv.syringes ?? 0) <= 0) return false;
     this.healKind = kind;
-    this.healTimer = kind === 'medkit' ? 3.2 : 1.6;
+    this.healTimer =
+      kind === 'syringe' ? 4.0 : kind === 'medkit' ? 3.5 : kind === 'firstaid' ? 2.4 : kind === 'painkiller' ? 2.2 : kind === 'energydrink' ? 1.5 : 1.6;
     audio.playUI();
     return true;
+  }
+
+  public startBestBoost(audio: AudioManager): boolean {
+    const inv = this.inventory.state;
+    if ((inv.syringes ?? 0) > 0 && this.boost < 85) return this.startHeal('syringe', audio);
+    if (inv.painkillers > 0) return this.startHeal('painkiller', audio);
+    if (inv.energyDrinks > 0) return this.startHeal('energydrink', audio);
+    return false;
   }
 
   public takeDamage(rawDamage: number, isHeadshot: boolean, audio: AudioManager): number {
@@ -141,6 +167,7 @@ export class PlayerController {
     this.damageFlash = Math.min(1, this.damageFlash + 0.65);
     this.hitFlinch = 1.0;
     this.screenShake = Math.min(1.1, this.screenShake + 0.45);
+    this.rig.playAction('hit_reaction');
     audio.playHurt();
     if (this.health <= 0) {
       this.alive = false;
@@ -153,7 +180,8 @@ export class PlayerController {
     input: InputManager,
     collision: CollisionWorld,
     audio: AudioManager,
-    onLanded?: () => void
+    onLanded?: () => void,
+    dropWind?: { x: number; z: number }
   ): void {
     // Decay FX timers
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
@@ -163,7 +191,17 @@ export class PlayerController {
     this.hitFlinch = Math.max(0, this.hitFlinch - dt * 4.8);
     this.landingImpact = Math.max(0, this.landingImpact - dt * 4.2);
     this.grenadeThrowTimer = Math.max(0, this.grenadeThrowTimer - dt);
+    this.vaultTimer = Math.max(0, this.vaultTimer - dt);
     this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - dt);
+
+    // 4-Stage Boost System (NONE=0, LOW=1..25, MED=26..60, FULL=61..100)
+    if (this.boost > 0 && this.alive && !this.isDropping) {
+      this.boost = Math.max(0, this.boost - dt * 1.4);
+      if (this.health < 100) {
+        const regen = this.boost > 60 ? 4.0 : this.boost > 25 ? 2.2 : 1.0;
+        this.health = Math.min(100, this.health + dt * regen);
+      }
+    }
 
     // Track turning velocity for subtle neck/head look-ahead
     const yawDiff = this.yaw - this.prevYaw;
@@ -213,6 +251,21 @@ export class PlayerController {
       if (input.consumePress('Digit5')) {
         this.startHeal('bandage', audio);
       }
+      if (input.consumePress('Digit6')) {
+        this.startHeal('firstaid', audio);
+      }
+      if (input.consumePress('Digit7')) {
+        this.startHeal('bandage', audio);
+      }
+      if (input.consumePress('Digit8')) {
+        this.startHeal('firstaid', audio);
+      }
+      if (input.consumePress('Digit9')) {
+        this.startHeal('medkit', audio);
+      }
+      if (input.consumePress('Digit0')) {
+        this.startBestBoost(audio);
+      }
     }
 
     // Reload progress
@@ -224,16 +277,29 @@ export class PlayerController {
       }
     }
 
-    // Healing progress
+    // Healing / Boost item progress
     if (this.healTimer > 0 && this.healKind) {
       this.healTimer -= dt;
       if (this.healTimer <= 0) {
-        if (this.healKind === 'medkit' && this.inventory.state.medkits > 0) {
-          this.inventory.state.medkits--;
-          this.health = Math.min(100, this.health + 75);
-        } else if (this.healKind === 'bandage' && this.inventory.state.bandages > 0) {
-          this.inventory.state.bandages--;
-          this.health = Math.min(100, this.health + 28);
+        const inv = this.inventory.state;
+        if (this.healKind === 'medkit' && inv.medkits > 0) {
+          inv.medkits--;
+          this.health = 100;
+        } else if (this.healKind === 'firstaid' && inv.firstAids > 0) {
+          inv.firstAids--;
+          this.health = Math.min(100, Math.max(this.health, 75));
+        } else if (this.healKind === 'bandage' && inv.bandages > 0) {
+          inv.bandages--;
+          this.health = Math.min(75, this.health + 25);
+        } else if (this.healKind === 'energydrink' && inv.energyDrinks > 0) {
+          inv.energyDrinks--;
+          this.boost = Math.min(100, this.boost + 40);
+        } else if (this.healKind === 'painkiller' && inv.painkillers > 0) {
+          inv.painkillers--;
+          this.boost = Math.min(100, this.boost + 60);
+        } else if (this.healKind === 'syringe' && (inv.syringes ?? 0) > 0) {
+          inv.syringes = Math.max(0, (inv.syringes ?? 0) - 1);
+          this.boost = 100;
         }
         audio.playHeal();
         this.healKind = null;
@@ -285,7 +351,7 @@ export class PlayerController {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
 
-    // SKYDIVE / PARACHUTE PHASE
+    // SKYDIVE / PARACHUTE PHASE (with wind drift, auto-deploy, rooftop collision & landing damage!)
     if (this.isDropping) {
       const groundY = getWalkableGroundHeight(this.position.x, this.position.z);
       const alt = this.position.y - groundY;
@@ -297,21 +363,30 @@ export class PlayerController {
 
       const horizSpeed = this.hasParachute ? 16 : 24;
       const targetFall = this.hasParachute ? -7.2 : -29;
+      const wx = this.hasParachute && dropWind ? dropWind.x : 0;
+      const wz = this.hasParachute && dropWind ? dropWind.z : 0;
 
-      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, (fwdX * moveFwd + rightX * moveRight) * horizSpeed, dt * 3.5);
-      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, (fwdZ * moveFwd + rightZ * moveRight) * horizSpeed, dt * 3.5);
+      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, (fwdX * moveFwd + rightX * moveRight) * horizSpeed + wx, dt * 3.5);
+      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, (fwdZ * moveFwd + rightZ * moveRight) * horizSpeed + wz, dt * 3.5);
       this.velocity.y = THREE.MathUtils.lerp(this.velocity.y, targetFall, dt * 4.0);
 
       this.position.addScaledVector(this.velocity, dt);
       this.position.x = THREE.MathUtils.clamp(this.position.x, -WORLD_HALF + 20, WORLD_HALF - 20);
       this.position.z = THREE.MathUtils.clamp(this.position.z, -WORLD_HALF + 20, WORLD_HALF - 20);
 
-      if (this.position.y <= groundY + 0.1) {
-        this.position.y = groundY;
+      // Check solid roof/terrain touchdown so players can land on rooftops cleanly!
+      const colTouch = collision.resolveCharacter(this.position, 0.45, 1.75, groundY, 0.7);
+      if (this.position.y <= colTouch.groundY + 0.15) {
+        const impactVy = Math.abs(this.velocity.y);
+        if (impactVy > 18) {
+          this.takeDamage(Math.min(45, (impactVy - 16) * 2.8), false, audio);
+        }
+        this.position.y = colTouch.groundY;
         this.velocity.set(0, 0, 0);
         this.isDropping = false;
         this.hasParachute = false;
         this.isGrounded = true;
+        this.landingImpact = 1.0;
         this.pitch = 0;
         audio.playFootstep(true);
         onLanded?.();
@@ -362,9 +437,9 @@ export class PlayerController {
     let targetSpeed = 6.2;
     if (this.stance === 'crouch') targetSpeed = 3.8;
     else if (this.stance === 'prone') targetSpeed = 2.0;
-    else if (this.isSprinting) targetSpeed = 9.8;
+    else if (this.isSprinting) targetSpeed = 9.8 * (this.boost > 50 ? 1.12 : 1.0);
     if (this.isAiming) targetSpeed *= 0.65;
-    if (inWater) targetSpeed *= 0.68;
+    if (inWater) targetSpeed *= 0.62;
     if (this.healTimer > 0) targetSpeed *= 0.45;
 
     const desiredVX = (fwdX * moveFwd + rightX * moveRight) * targetSpeed;
@@ -373,12 +448,21 @@ export class PlayerController {
     this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, desiredVX, Math.min(1, dt * accel));
     this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, desiredVZ, Math.min(1, dt * accel));
 
-    // Jump
+    // Jump / Vault over low cover
     if (input.consumePress('Space') && this.isGrounded) {
       if (this.stance !== 'stand') {
         this.stance = 'stand';
       } else {
-        this.velocity.y = 8.4;
+        const probe = this.position.clone().add(new THREE.Vector3(-Math.sin(this.yaw) * 0.9, 0.35, -Math.cos(this.yaw) * 0.9));
+        const obs = collision.queryAABBs(probe.x, probe.z, 0.55);
+        const lowCover = obs.some((b) => b.maxY > this.position.y + 0.4 && b.maxY <= this.position.y + 1.9);
+        if (lowCover) {
+          this.vaultTimer = 0.48;
+          this.velocity.y = 9.4;
+          this.rig.playBaseAction('vault');
+        } else {
+          this.velocity.y = 8.4;
+        }
         this.isGrounded = false;
       }
     }
@@ -399,6 +483,7 @@ export class PlayerController {
     if (this.position.y <= col.groundY) {
       if (!this.wasGrounded && this.velocity.y < -6.5) {
         this.landingImpact = Math.min(1, Math.abs(this.velocity.y) / 14);
+        this.rig.playBaseAction('land');
         audio.playFootstep(true, inWater);
       }
       this.position.y = col.groundY;
@@ -422,8 +507,23 @@ export class PlayerController {
     if (this.isGrounded && horizSpeedNow > 0.7) {
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
-        audio.playFootstep(this.isSprinting, inWater);
-        this.stepTimer = this.isSprinting ? 0.29 : this.stance === 'prone' ? 0.65 : 0.42;
+        let surf: SurfaceType = 'grass';
+        if (inWater) surf = 'water';
+        else if (isBridgeDeckAt(this.position.x, this.position.z)) surf = 'metal';
+        else if (getRoadFactor(this.position.x, this.position.z) > 0.35) surf = 'concrete';
+        else if (Math.abs(this.position.x - getRiverCenterX(this.position.z)) < getRiverHalfWidth(this.position.z) + 7) surf = 'sand';
+        else if (this.position.y > getTerrainHeight(this.position.x, this.position.z) + 0.25) surf = 'wood';
+        else {
+          for (let i = 0; i < POIS.length; i++) {
+            const p = POIS[i];
+            if (Math.hypot(this.position.x - p.x, this.position.z - p.z) < p.radius * 0.72) {
+              surf = p.type === 'city' || p.type === 'military' || p.type === 'hospital' ? 'concrete' : p.type === 'warehouse' ? 'metal' : 'dirt';
+              break;
+            }
+          }
+        }
+        audio.playFootstep(this.isSprinting, inWater, surf, this.stance === 'crouch');
+        this.stepTimer = this.isSprinting ? 0.29 : this.stance === 'prone' ? 0.65 : this.stance === 'crouch' ? 0.54 : 0.42;
       }
     }
 
@@ -434,12 +534,21 @@ export class PlayerController {
 
     const reloadProgress =
       this.reloadTimer > 0 && this.reloadDuration > 0 ? 1 - this.reloadTimer / this.reloadDuration : 0;
+    // Project horizontal velocity onto player's forward (-sin(yaw), -cos(yaw)) & right (cos(yaw), -sin(yaw)) axes for 360° directional mocap!
+    const animFwdX = -Math.sin(this.yaw);
+    const animFwdZ = -Math.cos(this.yaw);
+    const animRgtX = Math.cos(this.yaw);
+    const animRgtZ = -Math.sin(this.yaw);
+    const invSpd = horizSpeedNow > 0.1 ? 1 / horizSpeedNow : 0;
+    const forwardRatio = (this.velocity.x * animFwdX + this.velocity.z * animFwdZ) * invSpd;
+    const strafeRatio = (this.velocity.x * animRgtX + this.velocity.z * animRgtZ) * invSpd;
+
     this.rig.update(dt, {
       moveSpeed: horizSpeedNow,
       maxSpeed: 9.8,
       stance: this.stance,
       isGrounded: this.isGrounded,
-      isAiming: this.isAiming,
+      isAiming: this.isAiming && !this.inventory.isUnarmed(),
       isDropping: false,
       hasParachute: false,
       inVehicle: false,
@@ -451,7 +560,13 @@ export class PlayerController {
       grenadeThrowProgress: this.grenadeThrowTimer > 0 ? 1 - this.grenadeThrowTimer / 0.45 : 0,
       isSprinting: this.isSprinting,
       turnRate: this.turnRate,
+      forwardRatio,
+      strafeRatio,
       landingImpact: this.landingImpact,
+      unarmed: this.inventory.isUnarmed(),
+      verticalVel: this.velocity.y,
+      isHealing: this.healTimer > 0,
+      vaultTimer: this.vaultTimer,
     });
   }
 
@@ -460,6 +575,9 @@ export class PlayerController {
     this.healTimer = 0;
     this.healKind = null;
     this.rig.setWeapon(this.getCurrentWeaponId());
+    const inst = this.inventory.getActiveWeapon();
+    if (inst) this.rig.setWeaponAttachments(inst.attachments);
+    this.rig.playAction('switch');
     audio.playUI();
   }
 }

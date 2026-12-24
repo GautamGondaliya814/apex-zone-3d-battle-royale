@@ -26,11 +26,24 @@ export class CameraController {
   public lookDir = new THREE.Vector3(0, 0, -1);
   private currentFov = 68;
   private menuAngle = 0;
+  private menuUserYaw = 0;
+  private menuAutoDrift = true;
   private bobPhase = 0;
+
+  public rotateMenuBy(deltaRad: number): void {
+    this.menuUserYaw += deltaRad;
+    this.menuAutoDrift = false;
+  }
   private smoothBobY = 0;
   private smoothBobX = 0;
   private smoothEyeHeight = 1.62;
   private swayTime = 0;
+  public shoulderSide: 1 | -1 = 1; // +1 right shoulder, -1 left shoulder (toggle with X!)
+  private smoothShoulder = 1;
+
+  public toggleShoulder(): void {
+    this.shoulderSide = this.shoulderSide === 1 ? -1 : 1;
+  }
 
   constructor(public camera: THREE.PerspectiveCamera, private collision: CollisionWorld) {
     // Start safely above Ironworks City street so frame 0 is never underground
@@ -39,14 +52,14 @@ export class CameraController {
   }
 
   public updateMenuOrbit(dt: number, focus: THREE.Vector3): void {
-    this.menuAngle += dt * 0.14;
-    // Camera sits at -Z looking toward +Z, so +X is screen-LEFT and -X is screen-RIGHT.
-    // Put look-target at +X so the armed operator stands clearly on the open RIGHT side!
-    const cx = focus.x + 0.95 + Math.sin(this.menuAngle) * 0.35;
-    const cz = focus.z - 3.75;
+    if (this.menuAutoDrift) this.menuAngle += dt * 0.14;
+    const totalAngle = this.menuUserYaw + Math.sin(this.menuAngle) * 0.25;
+    const dist = 3.75;
+    const cx = focus.x + Math.sin(totalAngle) * dist + 0.65;
+    const cz = focus.z - Math.cos(totalAngle) * dist;
     const cy = Math.max(focus.y + 1.38, getTerrainHeight(cx, cz) + 0.95);
-    this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
-    this.camera.lookAt(focus.x + 0.85, focus.y + 1.02, focus.z);
+    this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 7));
+    this.camera.lookAt(focus.x + 0.65, focus.y + 1.02, focus.z);
     if (Math.abs(this.camera.fov - 42) > 0.1) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 42, dt * 4);
       this.camera.updateProjectionMatrix();
@@ -54,15 +67,15 @@ export class CameraController {
   }
 
   public updateCharacterPreview(dt: number, focus: THREE.Vector3): void {
-    this.menuAngle += dt * 0.35;
-    // Put look-target at -X so the selected operator stands clearly on the open LEFT side (beside the right-side panel)!
-    const cx = focus.x - 0.85 + Math.sin(this.menuAngle * 0.5) * 0.45;
-    const cz = focus.z - 3.55;
-    const cy = Math.max(focus.y + 1.32, getTerrainHeight(cx, cz) + 0.9);
-    this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
-    this.camera.lookAt(focus.x - 0.72, focus.y + 1.0, focus.z);
-    if (Math.abs(this.camera.fov - 42) > 0.1) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 42, dt * 4);
+    const totalAngle = this.menuUserYaw;
+    const dist = 3.35;
+    const cx = focus.x + Math.sin(totalAngle) * dist - 0.55;
+    const cz = focus.z - Math.cos(totalAngle) * dist;
+    const cy = Math.max(focus.y + 1.3, getTerrainHeight(cx, cz) + 0.9);
+    this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 8));
+    this.camera.lookAt(focus.x - 0.55, focus.y + 1.0, focus.z);
+    if (Math.abs(this.camera.fov - 40) > 0.1) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 40, dt * 4);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -138,10 +151,13 @@ export class CameraController {
       // Sniper scope snaps into clean optic perspective
       desiredPos = pivot.clone().addScaledVector(forward, 0.35);
     } else {
-      // Cinematic PUBG-style over-the-shoulder tactical camera
-      const backDist = target.isAiming ? 1.95 : target.isSprinting ? 3.9 : 3.65;
-      const shoulderOffset = target.isAiming ? 0.56 : 0.72;
-      const heightBoost = target.isAiming ? 0.15 : 0.32;
+      // Cinematic PUBG-style over-the-shoulder tactical camera with smooth shoulder swap (X key!)
+      this.smoothShoulder = THREE.MathUtils.lerp(this.smoothShoulder, this.shoulderSide, Math.min(1, dt * 11));
+      const stanceBackScale = target.stance === 'prone' ? 0.72 : target.stance === 'crouch' ? 0.88 : 1.0;
+      const backDist = (target.isAiming ? 1.95 : target.isSprinting ? 3.9 : 3.65) * stanceBackScale;
+      const shoulderMag = (target.isAiming ? 0.56 : 0.72) * (target.stance === 'prone' ? 0.52 : 1.0);
+      const shoulderOffset = shoulderMag * this.smoothShoulder;
+      const heightBoost = target.stance === 'prone' ? 0.22 : target.isAiming ? 0.15 : 0.32;
       desiredPos = pivot
         .clone()
         .addScaledVector(right, shoulderOffset)
@@ -149,14 +165,14 @@ export class CameraController {
         .addScaledVector(forward, -backDist);
     }
 
-    // Spring-arm wall & terrain collision check (for third-person)
+    // Spring-arm wall, building & terrain collision check (zero clipping inside walls/ceilings!)
     if (desiredPos.distanceTo(pivot) > 0.6) {
       const armDir = new THREE.Vector3().subVectors(desiredPos, pivot);
       const armDist = armDir.length();
       armDir.divideScalar(armDist);
       const hit = this.collision.raycastWorld(pivot, armDir, armDist, true);
       if (hit.hit && hit.distance < armDist) {
-        desiredPos.copy(pivot).addScaledVector(armDir, Math.max(0.45, hit.distance - 0.3));
+        desiredPos.copy(pivot).addScaledVector(armDir, Math.max(0.42, hit.distance - 0.36));
       }
       const gh = getTerrainHeight(desiredPos.x, desiredPos.z);
       if (desiredPos.y < gh + 0.45) {

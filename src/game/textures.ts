@@ -47,17 +47,17 @@ let cached: ProceduralTextures | null = null;
 export function getTextures(): ProceduralTextures {
   if (cached) return cached;
 
-  // Grass micro-detail
+  // Rich sunlit Erangel-style grass micro-detail
   const [grassC, gCtx] = makeCanvas(256);
-  gCtx.fillStyle = '#d4d9cc';
+  gCtx.fillStyle = '#c8d6a8';
   gCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 6500; i++) {
     const x = hash(i, 1) * 256;
     const y = hash(i, 2) * 256;
-    const v = 185 + Math.floor(hash(i, 3) * 58);
-    const g = Math.min(255, v + 8);
-    gCtx.fillStyle = `rgb(${v - 10},${g},${v - 18})`;
-    gCtx.fillRect(x, y, 2, 2 + hash(i, 4) * 3);
+    const v = 165 + Math.floor(hash(i, 3) * 78);
+    const g = Math.min(255, v + 14);
+    gCtx.fillStyle = i % 5 === 0 ? `rgb(${v + 12},${v + 2},${v - 34})` : `rgb(${v - 18},${g},${v - 28})`;
+    gCtx.fillRect(x, y, 2, 2 + hash(i, 4) * 4);
   }
 
   // Concrete panels
