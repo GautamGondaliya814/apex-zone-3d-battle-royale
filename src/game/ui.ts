@@ -1338,10 +1338,29 @@ export class GameUI {
                 <label id="lbl-sc-sens">Scope Sensitivity (${(s.scopeSensitivity ?? 0.55).toFixed(2)}x)</label>
                 <input type="range" id="set-sc-sens" min="0.2" max="1.8" step="0.05" value="${s.scopeSensitivity ?? 0.55}" />
               </div>
+              <div class="field">
+                <label id="lbl-fov">Field of View (${Math.round(s.fov ?? 66)}°)</label>
+                <input type="range" id="set-fov" min="55" max="95" step="1" value="${Math.round(s.fov ?? 66)}" />
+              </div>
+              <div class="field">
+                <label>TPP Shoulder Side</label>
+                <select id="set-shoulder">
+                  <option value="right" ${(s.preferredShoulder ?? 'right') === 'right' ? 'selected' : ''}>Right Shoulder</option>
+                  <option value="left" ${s.preferredShoulder === 'left' ? 'selected' : ''}>Left Shoulder</option>
+                </select>
+              </div>
             </div>
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:12px 0;font-size:14px;">
-              <input type="checkbox" id="set-invert" ${s.invertY ? 'checked' : ''} /> Invert Mouse Y
-            </label>
+            <div style="display:flex;flex-wrap:wrap;gap:18px;margin:12px 0;font-size:14px;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" id="set-invert" ${s.invertY ? 'checked' : ''} /> Invert Mouse Y
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" id="set-shake" ${(s.cameraShake ?? true) ? 'checked' : ''} /> Camera Shake
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" id="set-headbob" ${(s.headBob ?? true) ? 'checked' : ''} /> Head Bob
+              </label>
+            </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
               <b style="font-size:12px;color:#fbbf24;letter-spacing:0.12em;">CUSTOM KEY BINDINGS (CLICK TO REBIND)</b>
               <button class="btn" id="btn-reset-kb" style="padding:3px 10px;font-size:11px;">RESET DEFAULTS</button>
@@ -1834,6 +1853,21 @@ export class GameUI {
       const v = parseFloat((e.target as HTMLInputElement).value);
       const lbl = this.root.querySelector('#lbl-sens');
       if (lbl) lbl.textContent = `Mouse Sensitivity (${v.toFixed(1)}x)`;
+    });
+    this.root.querySelector('#set-fov')?.addEventListener('input', (e) => {
+      const v = parseInt((e.target as HTMLInputElement).value, 10);
+      const lbl = this.root.querySelector('#lbl-fov');
+      if (lbl) lbl.textContent = `Field of View (${v}°)`;
+      this.engine.updateSettings({ fov: v });
+    });
+    this.root.querySelector('#set-shoulder')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ preferredShoulder: (e.target as HTMLSelectElement).value as 'right' | 'left' });
+    });
+    this.root.querySelector('#set-shake')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ cameraShake: (e.target as HTMLInputElement).checked });
+    });
+    this.root.querySelector('#set-headbob')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ headBob: (e.target as HTMLInputElement).checked });
     });
     this.root.querySelector('#set-vol')?.addEventListener('change', (e) => {
       const v = parseFloat((e.target as HTMLInputElement).value);

@@ -130,6 +130,10 @@ export interface GameSettings {
   sensitivity: number; // 0.3 - 2.5
   adsSensitivity?: number; // 0.3 - 2.0
   scopeSensitivity?: number; // 0.2 - 1.8
+  fov?: number; // 55 - 95
+  cameraShake?: boolean;
+  headBob?: boolean;
+  preferredShoulder?: 'right' | 'left';
   volume: number; // 0 - 1 (master)
   muted?: boolean;
   footstepsVolume?: number;

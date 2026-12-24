@@ -357,6 +357,8 @@ export class GameEngine {
   private airdropPos: THREE.Vector3 | null = null;
   private worldEvents = new WorldEventsManager();
   private vehiclePhysicsStep = new FixedTimestepAccumulator(1 / 60, 4);
+  private readonly _expOrigin = new THREE.Vector3();
+  private readonly _expUp = new THREE.Vector3(0, 1, 0);
   private stunFlash = 0;
   private damageDirAngle = 0;
   private damageDirTimer = 0;
@@ -778,6 +780,9 @@ export class GameEngine {
     if (patch.selectedMapId) {
       this.world.applyMapTheme(patch.selectedMapId, this.scene, this.sun, this.hemi);
       this.showToast(`MAP SELECTED: ${getMapDef(patch.selectedMapId).name}`, 1.8);
+    }
+    if (patch.preferredShoulder) {
+      this.camCtrl.setPreferredShoulder(patch.preferredShoulder);
     }
     if (patch.uiScale !== undefined) {
       this.applyUiScale(patch.uiScale);
@@ -2670,7 +2675,16 @@ export class GameEngine {
       moveSpeed: Math.hypot(this.player.velocity.x, this.player.velocity.z),
       isSprinting: this.player.isSprinting,
       landingImpact: this.player.landingImpact,
+      baseFov: this.settings.fov ?? 66,
+      headBobEnabled: this.settings.headBob ?? true,
+      cameraShakeEnabled: this.settings.cameraShake ?? true,
     });
+
+    // Subtle indoor/outdoor eye-adaptation exposure shift (zero GC allocs!)
+    this._expOrigin.set(this.player.position.x, this.player.position.y + 1.4, this.player.position.z);
+    const upHit = this.collision.raycastWorld(this._expOrigin, this._expUp, 5.5, true);
+    const targetExp = upHit.hit ? 1.26 : this.activeWeather === 'night' ? 1.22 : 1.12;
+    this.renderer.toneMappingExposure += (targetExp - this.renderer.toneMappingExposure) * (1 - Math.exp(-3.5 * dt));
 
     // Player Shooting (Left Mouse — supports AUTO, BURST, and SINGLE fire modes!)
     if (!this.player.isDropping && !this.player.currentVehicle && this.input.pointerLocked && !this.mapOpen && !this.inventoryOpen && activeInst) {
