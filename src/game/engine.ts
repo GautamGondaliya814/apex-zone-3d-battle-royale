@@ -21,6 +21,7 @@ import {
 import { TransportAircraft } from './aircraft';
 import { MapId, getMapDef } from './maps';
 import { FixedTimestepAccumulator } from './physics';
+import { DeviceProfile, checkWebGLSupport, detectBrowserDevice, shouldFrameRun } from './device';
 import {
   ActiveWorldEvent,
   DEFAULT_LOCAL_EVENT_CONFIGS,
@@ -265,6 +266,11 @@ export interface HudSnapshot {
   loadStage: string;
   loadingActive: boolean;
   fullscreenActive: boolean;
+  device: DeviceProfile;
+  touchActive: boolean;
+  isPortrait: boolean;
+  webglError: string;
+  autoRunActive: boolean;
   savedReplays: ReplayRecord[];
   lastReplay: ReplayRecord | null;
   replayActive: boolean;
@@ -359,6 +365,9 @@ export class GameEngine {
   private vehiclePhysicsStep = new FixedTimestepAccumulator(1 / 60, 4);
   private readonly _expOrigin = new THREE.Vector3();
   private readonly _expUp = new THREE.Vector3(0, 1, 0);
+  public device: DeviceProfile = detectBrowserDevice();
+  private webglError = '';
+  private lastLimitedRenderMs = 0;
   private stunFlash = 0;
   private damageDirAngle = 0;
   private damageDirTimer = 0;
@@ -409,11 +418,18 @@ export class GameEngine {
 
   constructor(canvas: HTMLCanvasElement, onHudUpdate: (snap: HudSnapshot) => void) {
     this.onHudUpdate = onHudUpdate;
+    this.device = detectBrowserDevice();
     this.settings = this.loadSettings();
+    const glCheck = checkWebGLSupport();
+    if (!glCheck.supported) {
+      this.webglError = glCheck.message;
+      throw new Error(glCheck.message);
+    }
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.settings.antialias ?? this.settings.quality !== 'low', powerPreference: 'high-performance' });
+    const effInitQ = this.settings.quality === 'auto' ? this.device.recommendedQuality : this.settings.quality;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.settings.antialias ?? (effInitQ !== 'low' && effInitQ !== 'very_low'), powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = this.settings.quality !== 'low';
+    this.renderer.shadowMap.enabled = effInitQ !== 'low' && effInitQ !== 'very_low';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -783,6 +799,13 @@ export class GameEngine {
     }
     if (patch.preferredShoulder) {
       this.camCtrl.setPreferredShoulder(patch.preferredShoulder);
+    }
+    if (patch.joystickSensitivity !== undefined || patch.gyroEnabled !== undefined || patch.aimMode !== undefined) {
+      this.input.setTouchOptions({
+        joystickSensitivity: this.settings.joystickSensitivity,
+        gyroEnabled: this.settings.gyroEnabled,
+        aimMode: this.settings.aimMode,
+      });
     }
     if (patch.uiScale !== undefined) {
       this.applyUiScale(patch.uiScale);
@@ -1351,9 +1374,51 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private applyQuality(q: GraphicsQuality): void {
-    const resScale = Math.max(0.6, Math.min(1.5, this.settings.resolutionScale ?? 1.0));
-    const userFar = this.settings.viewDistance ? Math.max(480, Math.min(1400, this.settings.viewDistance)) : 0;
+  public resetSettingsToDefault(): void {
+    const fresh: GameSettings = {
+      ...DEFAULT_SETTINGS,
+      quality: 'auto',
+      controlMode: 'auto',
+      joystickSensitivity: 1.0,
+      buttonSize: this.device.recommendedButtonSize,
+      buttonOpacity: 0.78,
+      autoRun: false,
+      aimMode: 'hold',
+      gyroEnabled: false,
+      fpsLimit: 0,
+      fov: 66,
+      cameraShake: true,
+      headBob: true,
+      preferredShoulder: 'right',
+    };
+    this.updateSettings(fresh);
+    this.showToast('SETTINGS RESET TO DEFAULTS', 1.8);
+  }
+
+  public isTouchActive(): boolean {
+    const cm = this.settings.controlMode ?? 'auto';
+    if (cm === 'touch') return true;
+    if (cm === 'pc') return false;
+    return this.device.hasTouch;
+  }
+
+  public setVirtualMove(x: number, y: number): void { this.input.setVirtualMove(x, y); }
+  public addVirtualLook(dx: number, dy: number): void { this.input.addVirtualLook(dx, dy); }
+  public setVirtualFire(down: boolean): void { this.input.setVirtualFire(down); }
+  public setVirtualAim(down: boolean): void {
+    this.input.setVirtualAim(down, (this.settings.aimMode ?? 'hold') === 'toggle');
+  }
+  public setVirtualKey(code: string, down: boolean): void { this.input.setVirtualKey(code, down); }
+  public triggerVirtualPress(code: string): void { this.input.triggerVirtualPress(code); }
+  public toggleAutoRun(): void {
+    this.input.autoRunActive = !this.input.autoRunActive;
+    this.emitHud();
+  }
+
+  private applyQuality(qInput: GraphicsQuality): void {
+    const q = qInput === 'auto' ? this.device.recommendedQuality : qInput;
+    const resScale = Math.max(0.55, Math.min(1.5, this.settings.resolutionScale ?? (qInput === 'auto' ? this.device.recommendedScale : 1.0)));
+    const userFar = this.settings.viewDistance ? Math.max(420, Math.min(1400, this.settings.viewDistance)) : 0;
     let dpr = 1.0;
     let defaultVeg = 0.6;
     let defaultAniso = 4;
@@ -1361,7 +1426,16 @@ export class GameEngine {
     let defaultPost = false;
     let bloomStrength = 0.16;
 
-    if (q === 'low') {
+    if (q === 'very_low') {
+      dpr = Math.min(window.devicePixelRatio || 1, 0.85) * Math.min(1.0, resScale);
+      this.renderer.shadowMap.enabled = false;
+      this.camera.far = userFar || 420;
+      defaultVeg = 0.18;
+      defaultAniso = 1;
+      defaultRefl = 'low';
+      defaultPost = false;
+      bloomStrength = 0;
+    } else if (q === 'low') {
       dpr = Math.min(window.devicePixelRatio, 1.0) * resScale;
       this.renderer.shadowMap.enabled = false;
       this.camera.far = userFar || 520;
@@ -2106,6 +2180,7 @@ export class GameEngine {
   }
 
   private onResize = (): void => {
+    this.device = detectBrowserDevice();
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -2114,6 +2189,11 @@ export class GameEngine {
 
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
+    const fpsCap = this.settings.fpsLimit ?? 0;
+    if (!shouldFrameRun(now, this.lastLimitedRenderMs, fpsCap)) {
+      return;
+    }
+    this.lastLimitedRenderMs = now;
     const rawMs = Math.max(0.1, now - this.lastTime);
     const dt = Math.min(0.05, rawMs / 1000);
     this.lastTime = now;
@@ -3763,6 +3843,11 @@ export class GameEngine {
       loadStage: this.loadStage,
       loadingActive: this.loadingActive,
       fullscreenActive: !!document.fullscreenElement,
+      device: this.device,
+      touchActive: this.isTouchActive(),
+      isPortrait: this.device.isPortrait,
+      webglError: this.webglError,
+      autoRunActive: this.input.autoRunActive,
       savedReplays: this.replayRecorder.savedReplays,
       lastReplay: this.replayRecorder.lastReplay,
       replayActive: this.replayRenderer.active,

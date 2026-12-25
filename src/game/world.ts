@@ -111,29 +111,30 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   group.add(skyMesh);
 
-  // Drifting sunlit clouds
+  // Soft volumetric cumulus cloud clusters (varied rounded puffs instead of flat pill slabs!)
   const cloudGroup = new THREE.Group();
   const cloudMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.96,
+    roughness: 0.98,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.84,
-    emissive: 0xffeccf,
-    emissiveIntensity: 0.14,
+    opacity: 0.72,
+    emissive: 0xfff3dc,
+    emissiveIntensity: 0.22,
   });
   const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 28; i++) {
     const cg = new THREE.Group();
-    const cx = (rng() - 0.5) * 1100;
-    const cz = (rng() - 0.5) * 1100;
-    const cy = 195 + rng() * 65;
+    const cx = (rng() - 0.5) * 1150;
+    const cz = (rng() - 0.5) * 1150;
+    const cy = 225 + rng() * 75;
     cg.position.set(cx, cy, cz);
-    const puffs = 3 + Math.floor(rng() * 3);
+    const puffs = 4 + Math.floor(rng() * 3);
     for (let p = 0; p < puffs; p++) {
       const m = new THREE.Mesh(cloudGeo, cloudMat);
-      m.position.set((p - 1.5) * (12 + rng() * 8), rng() * 4, (rng() - 0.5) * 10);
-      m.scale.set(16 + rng() * 14, 5.5 + rng() * 4, 10 + rng() * 8);
+      const isCore = p === 1 || p === 2;
+      m.position.set((p - puffs * 0.45) * (10 + rng() * 6), (isCore ? 5 : 0) + rng() * 4, (rng() - 0.5) * 12);
+      m.scale.set(11 + rng() * 9, (isCore ? 10 : 6.5) + rng() * 5, 10 + rng() * 8);
       cg.add(m);
     }
     cloudGroup.add(cg);
@@ -217,9 +218,10 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   const wnCtx = waterNormalCanvas.getContext('2d')!;
   const wnImg = wnCtx.createImageData(256, 256);
   const waveH = (px: number, py: number) =>
-    Math.sin(px * 0.098 + py * 0.049) * 0.45 +
-    Math.cos(px * 0.049 - py * 0.147) * 0.35 +
-    Math.sin((px + py) * 0.196) * 0.2;
+    Math.sin(px * 0.083 + py * 0.037 + Math.cos(py * 0.05) * 1.4) * 0.35 +
+    Math.cos(px * 0.059 - py * 0.113 + Math.sin(px * 0.04) * 1.1) * 0.3 +
+    Math.sin((px * 0.17 - py * 0.13)) * 0.18 +
+    Math.cos((px * 0.29 + py * 0.23)) * 0.12;
   for (let y = 0; y < 256; y++) {
     for (let x = 0; x < 256; x++) {
       const dx = (waveH(x + 1, y) - waveH(x - 1, y)) * 2.2;
@@ -242,14 +244,14 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE + 600, WORLD_SIZE + 600, 64, 64);
   waterGeo.rotateX(-Math.PI / 2);
   const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x0e4d69,
+    color: 0x0c4261,
     normalMap: waterRippleTex,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 0.06,
-    metalness: 0.78,
-    envMapIntensity: 1.65,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.08,
+    metalness: 0.72,
+    envMapIntensity: 1.45,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.86,
   });
   waterMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = waterWaveUniforms.uTime;
@@ -1051,17 +1053,43 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   buildHouse(10, 348, 10, 9, 3.8, matBrick, 'west', 'normal');
   vehicleSpawns.push({ pos: new THREE.Vector3(-30, getTerrainHeight(-30, 345) + 0.5, 345), yaw: Math.PI / 2, type: 'pickup' });
 
-  // MERCY HOSPITAL (White medical building with red cross emblem & high-tier meds!)
+  // MERCY HOSPITAL (Detailed PBR medical complex with red cross on both visible facades, canopy, parapet & HVAC!)
   const hpY = getTerrainHeight(-155, 135);
-  buildHouse(-155, 135, 18, 14, 4.8, matWhiteTrim, 'east', 'high');
+  buildHouse(-155, 135, 18, 14, 5.2, matTowerConcrete, 'east', 'high');
+  // Architectural parapet + rooftop medical penthouse + HVAC
+  const hpParapet = new THREE.Mesh(new THREE.BoxGeometry(19.0, 0.75, 15.0), matStonePlinth);
+  hpParapet.position.set(-155, hpY + 5.95, 135);
+  const hpPent = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.2, 6.2), matTowerPlasterBlue);
+  hpPent.position.set(-158, hpY + 7.1, 133);
+  hpPent.castShadow = true;
+  const hpHvac = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.3, 2.2), matMetal);
+  hpHvac.position.set(-150, hpY + 6.65, 138);
+  // South & East facade medical stripe bands + entrance canopy
+  const medBandMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 });
+  const hpBandS = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.55, 0.18), medBandMat);
+  hpBandS.position.set(-155, hpY + 4.4, 142.22);
+  const hpBandE = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 14.6), medBandMat);
+  hpBandE.position.set(-145.78, hpY + 4.4, 135);
+  const hpCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.25, 5.8), medBandMat);
+  hpCanopy.position.set(-144.3, hpY + 3.25, 135);
+  hpCanopy.castShadow = true;
+  // Visible framed windows on the wide South wall facing Riverbend!
+  for (const wx of [-160.5, -155, -149.5]) {
+    addWindowDetail(wx, hpY + 2.4, 142.28, 0);
+  }
+  // Red Cross emblems on both East AND South facades so landmark pops clearly!
   const redCrossMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 0.14), redCrossMat);
-  crossV.position.set(-145.6, hpY + 3.8, 135);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.4, 0.16), redCrossMat);
+  crossV.position.set(-145.6, hpY + 4.35, 135);
   crossV.rotation.y = Math.PI / 2;
-  const crossH = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.6, 0.14), redCrossMat);
-  crossH.position.set(-145.6, hpY + 3.8, 135);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 0.16), redCrossMat);
+  crossH.position.set(-145.6, hpY + 4.35, 135);
   crossH.rotation.y = Math.PI / 2;
-  group.add(crossV, crossH);
+  const crossVS = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.4, 0.16), redCrossMat);
+  crossVS.position.set(-155, hpY + 4.35, 142.34);
+  const crossHS = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 0.16), redCrossMat);
+  crossHS.position.set(-155, hpY + 4.35, 142.34);
+  group.add(hpParapet, hpPent, hpHvac, hpBandS, hpBandE, hpCanopy, crossV, crossH, crossVS, crossHS);
   lootSpawns.push({ position: new THREE.Vector3(-155, hpY + 0.9, 135), tier: 'high' });
   lootSpawns.push({ position: new THREE.Vector3(-151, hpY + 0.9, 138), tier: 'high' });
   vehicleSpawns.push({ pos: new THREE.Vector3(-139, hpY + 0.5, 135), yaw: Math.PI / 2, type: 'pickup' });
@@ -1465,14 +1493,42 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   });
   group.add(rockInst);
 
-  // Grass tufts (instanced blades with per-tuft GPU wind sway anchored at base!)
+  // Grass tufts (natural crossed-blade alpha cards with per-tuft GPU wind sway — zero sharp cone spikes!)
   const grassCount = 2200;
-  const bladeGeo = new THREE.ConeGeometry(0.18, 0.72, 3);
+  const tuftCanvas = document.createElement('canvas');
+  tuftCanvas.width = 128;
+  tuftCanvas.height = 128;
+  const tCtx = tuftCanvas.getContext('2d')!;
+  tCtx.clearRect(0, 0, 128, 128);
+  for (let b = 0; b < 11; b++) {
+    const bx = 22 + b * 8.2 + (b % 2) * 3;
+    const h = 58 + ((b * 29) % 54);
+    const lean = ((b - 5) * 4.2);
+    const grd = tCtx.createLinearGradient(bx, 128, bx + lean, 128 - h);
+    grd.addColorStop(0, '#364d21');
+    grd.addColorStop(0.55, '#597a32');
+    grd.addColorStop(1, '#84a34a');
+    tCtx.fillStyle = grd;
+    tCtx.beginPath();
+    tCtx.moveTo(bx - 5.5, 128);
+    tCtx.quadraticCurveTo(bx + lean * 0.4, 128 - h * 0.55, bx + lean, 128 - h);
+    tCtx.quadraticCurveTo(bx + lean * 0.5 + 3, 128 - h * 0.45, bx + 5.5, 128);
+    tCtx.closePath();
+    tCtx.fill();
+  }
+  const tuftTex = new THREE.CanvasTexture(tuftCanvas);
+  tuftTex.colorSpace = THREE.SRGBColorSpace;
+  const bladeGeo = new THREE.PlaneGeometry(0.95, 0.56);
   const bladeWindUniforms = {
     uTime: { value: 0 },
     uWind: { value: 0.045 },
   };
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x5c7f3a, roughness: 0.94 });
+  const bladeMat = new THREE.MeshStandardMaterial({
+    map: tuftTex,
+    alphaTest: 0.35,
+    side: THREE.DoubleSide,
+    roughness: 0.92,
+  });
   bladeMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = bladeWindUniforms.uTime;
     shader.uniforms.uWind = bladeWindUniforms.uWind;
@@ -1723,17 +1779,17 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
   ) => {
     const uniforms = skyMat.uniforms;
     if (mode === 'clear') {
-      uniforms.topColor.value.setHex(0x2864a8);
-      uniforms.bottomColor.value.setHex(0xcbe2f2);
-      uniforms.sunColor.value.setHex(0xfff1cf);
-      sun.color.setHex(0xfff5e0);
-      sun.intensity = 2.4;
+      uniforms.topColor.value.setHex(0x1b5ca8);
+      uniforms.bottomColor.value.setHex(0xd2e7f7);
+      uniforms.sunColor.value.setHex(0xfff4d6);
+      sun.color.setHex(0xfff6e3);
+      sun.intensity = 2.75;
       sun.position.set(180, 165, -130);
       uniforms.sunDir.value.copy(sun.position).normalize();
-      hemi.color.setHex(0xa8d1f7);
-      hemi.groundColor.setHex(0x524c3a);
-      hemi.intensity = 0.85;
-      scene.fog = new THREE.FogExp2(0xbed5e8, 0.0014);
+      hemi.color.setHex(0xb3d8fb);
+      hemi.groundColor.setHex(0x5e5842);
+      hemi.intensity = 0.98;
+      scene.fog = new THREE.FogExp2(0xc9e0f2, 0.00072);
       pMat.opacity = 0;
     } else if (mode === 'sunset') {
       uniforms.topColor.value.setHex(0x28365c);
@@ -1751,15 +1807,15 @@ export function buildWorld(collision: CollisionWorld): WorldBuildResult {
       pMat.color.setHex(0xffd2a6);
       pMat.size = 0.25;
     } else if (mode === 'overcast') {
-      uniforms.topColor.value.setHex(0x55606e);
-      uniforms.bottomColor.value.setHex(0xa6aeb5);
-      uniforms.sunColor.value.setHex(0xdce2e8);
-      sun.color.setHex(0xdde4ec);
-      sun.intensity = 1.25;
-      hemi.color.setHex(0xb8c2cc);
-      hemi.groundColor.setHex(0x4a4d47);
-      hemi.intensity = 0.95;
-      scene.fog = new THREE.FogExp2(0x9ca4ab, 0.0026);
+      uniforms.topColor.value.setHex(0x637385);
+      uniforms.bottomColor.value.setHex(0xbac4ce);
+      uniforms.sunColor.value.setHex(0xe8eef5);
+      sun.color.setHex(0xe6edf5);
+      sun.intensity = 1.65;
+      hemi.color.setHex(0xc8d3de);
+      hemi.groundColor.setHex(0x545950);
+      hemi.intensity = 1.02;
+      scene.fog = new THREE.FogExp2(0xb2bcc6, 0.0015);
       pMat.opacity = 0;
     } else if (mode === 'fog') {
       uniforms.topColor.value.setHex(0x7d8a96);

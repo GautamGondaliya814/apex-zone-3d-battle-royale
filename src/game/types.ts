@@ -28,7 +28,7 @@ export type Stance = 'stand' | 'crouch' | 'prone';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
+export type GraphicsQuality = 'auto' | 'very_low' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 
 export type WeatherMode =
   | 'clear'
@@ -134,6 +134,14 @@ export interface GameSettings {
   cameraShake?: boolean;
   headBob?: boolean;
   preferredShoulder?: 'right' | 'left';
+  controlMode?: 'auto' | 'pc' | 'touch';
+  joystickSensitivity?: number; // 0.5 - 2.0
+  buttonSize?: number; // 0.75 - 1.4
+  buttonOpacity?: number; // 0.35 - 1.0
+  autoRun?: boolean;
+  aimMode?: 'hold' | 'toggle';
+  gyroEnabled?: boolean;
+  fpsLimit?: 0 | 30 | 60 | 90 | 120;
   volume: number; // 0 - 1 (master)
   muted?: boolean;
   footstepsVolume?: number;

@@ -39,7 +39,7 @@ export function createVehicleMesh(type: VehicleType, bodyColor: number): Vehicle
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xfff7d6,
     transparent: true,
-    opacity: 0.08,
+    opacity: 0.0,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,

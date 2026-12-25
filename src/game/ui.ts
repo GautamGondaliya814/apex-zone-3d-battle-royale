@@ -1188,11 +1188,23 @@ export class GameUI {
               <div class="field">
                 <label>Graphics Preset</label>
                 <select id="set-qual">
+                  <option value="auto" ${s.quality === 'auto' ? 'selected' : ''}>Auto (Recommended)</option>
+                  <option value="very_low" ${s.quality === 'very_low' ? 'selected' : ''}>Very Low (Mobile Battery)</option>
                   <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Low (Max FPS)</option>
                   <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Medium (Balanced)</option>
                   <option value="high" ${s.quality === 'high' ? 'selected' : ''}>High (2K Shadows)</option>
                   <option value="ultra" ${s.quality === 'ultra' ? 'selected' : ''}>Ultra (4K Shadows)</option>
                   <option value="custom" ${s.quality === 'custom' ? 'selected' : ''}>Custom</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Frame-Rate Limit</label>
+                <select id="set-fpscap">
+                  <option value="0" ${(s.fpsLimit ?? 0) === 0 ? 'selected' : ''}>Unlimited (V-Sync)</option>
+                  <option value="30" ${s.fpsLimit === 30 ? 'selected' : ''}>30 FPS (Battery Saver)</option>
+                  <option value="60" ${s.fpsLimit === 60 ? 'selected' : ''}>60 FPS</option>
+                  <option value="90" ${s.fpsLimit === 90 ? 'selected' : ''}>90 FPS</option>
+                  <option value="120" ${s.fpsLimit === 120 ? 'selected' : ''}>120 FPS</option>
                 </select>
               </div>
               <div class="field">
@@ -1349,8 +1361,35 @@ export class GameUI {
                   <option value="left" ${s.preferredShoulder === 'left' ? 'selected' : ''}>Left Shoulder</option>
                 </select>
               </div>
+              <div class="field">
+                <label>Control Scheme</label>
+                <select id="set-ctrlmode">
+                  <option value="auto" ${(s.controlMode ?? 'auto') === 'auto' ? 'selected' : ''}>Auto (Detect Device)</option>
+                  <option value="pc" ${s.controlMode === 'pc' ? 'selected' : ''}>PC (Keyboard &amp; Mouse)</option>
+                  <option value="touch" ${s.controlMode === 'touch' ? 'selected' : ''}>Mobile / Touch Controls</option>
+                </select>
+              </div>
+              <div class="field">
+                <label id="lbl-joysens">Joystick Sensitivity (${(s.joystickSensitivity ?? 1.0).toFixed(1)}x)</label>
+                <input type="range" id="set-joysens" min="0.5" max="2.0" step="0.1" value="${s.joystickSensitivity ?? 1.0}" />
+              </div>
+              <div class="field">
+                <label id="lbl-btnsz">Touch Button Size (${Math.round((s.buttonSize ?? 1.0) * 100)}%)</label>
+                <input type="range" id="set-btnsz" min="0.75" max="1.4" step="0.05" value="${s.buttonSize ?? 1.0}" />
+              </div>
+              <div class="field">
+                <label id="lbl-btnop">Touch Button Opacity (${Math.round((s.buttonOpacity ?? 0.78) * 100)}%)</label>
+                <input type="range" id="set-btnop" min="0.35" max="1.0" step="0.05" value="${s.buttonOpacity ?? 0.78}" />
+              </div>
+              <div class="field">
+                <label>Touch Aim Behavior</label>
+                <select id="set-aimmode">
+                  <option value="hold" ${(s.aimMode ?? 'hold') === 'hold' ? 'selected' : ''}>Hold to ADS</option>
+                  <option value="toggle" ${s.aimMode === 'toggle' ? 'selected' : ''}>Tap to Toggle ADS</option>
+                </select>
+              </div>
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:18px;margin:12px 0;font-size:14px;">
+            <div style="display:flex;flex-wrap:wrap;gap:18px;margin:12px 0;font-size:14px;align-items:center;">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                 <input type="checkbox" id="set-invert" ${s.invertY ? 'checked' : ''} /> Invert Mouse Y
               </label>
@@ -1360,6 +1399,10 @@ export class GameUI {
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                 <input type="checkbox" id="set-headbob" ${(s.headBob ?? true) ? 'checked' : ''} /> Head Bob
               </label>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" id="set-gyro" ${s.gyroEnabled ? 'checked' : ''} /> Gyroscope Aim (Mobile)
+              </label>
+              <button class="btn btn-danger" style="padding:4px 10px;font-size:11px;margin-left:auto;" id="btn-reset-all-settings">RESET ALL SETTINGS</button>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
               <b style="font-size:12px;color:#fbbf24;letter-spacing:0.12em;">CUSTOM KEY BINDINGS (CLICK TO REBIND)</b>
@@ -1829,6 +1872,40 @@ export class GameUI {
     });
     this.root.querySelector('#set-qual')?.addEventListener('change', (e) => {
       this.engine.updateSettings({ quality: (e.target as HTMLSelectElement).value as HudSnapshot['settings']['quality'] });
+    });
+    this.root.querySelector('#set-fpscap')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ fpsLimit: parseInt((e.target as HTMLSelectElement).value, 10) as 0 | 30 | 60 | 90 | 120 });
+    });
+    this.root.querySelector('#set-ctrlmode')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ controlMode: (e.target as HTMLSelectElement).value as 'auto' | 'pc' | 'touch' });
+    });
+    this.root.querySelector('#set-aimmode')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ aimMode: (e.target as HTMLSelectElement).value as 'hold' | 'toggle' });
+    });
+    this.root.querySelector('#set-joysens')?.addEventListener('input', (e) => {
+      const v = parseFloat((e.target as HTMLInputElement).value);
+      const lbl = this.root.querySelector('#lbl-joysens');
+      if (lbl) lbl.textContent = `Joystick Sensitivity (${v.toFixed(1)}x)`;
+      this.engine.updateSettings({ joystickSensitivity: v });
+    });
+    this.root.querySelector('#set-btnsz')?.addEventListener('input', (e) => {
+      const v = parseFloat((e.target as HTMLInputElement).value);
+      const lbl = this.root.querySelector('#lbl-btnsz');
+      if (lbl) lbl.textContent = `Touch Button Size (${Math.round(v * 100)}%)`;
+      this.engine.updateSettings({ buttonSize: v });
+    });
+    this.root.querySelector('#set-btnop')?.addEventListener('input', (e) => {
+      const v = parseFloat((e.target as HTMLInputElement).value);
+      const lbl = this.root.querySelector('#lbl-btnop');
+      if (lbl) lbl.textContent = `Touch Button Opacity (${Math.round(v * 100)}%)`;
+      this.engine.updateSettings({ buttonOpacity: v });
+    });
+    this.root.querySelector('#set-gyro')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ gyroEnabled: (e.target as HTMLInputElement).checked });
+    });
+    this.root.querySelector('#btn-reset-all-settings')?.addEventListener('click', () => {
+      this.engine.resetSettingsToDefault();
+      if (this.lastSnap) this.renderMenu(this.lastSnap);
     });
     this.root.querySelector('#set-res')?.addEventListener('input', (e) => {
       const v = parseFloat((e.target as HTMLInputElement).value);
@@ -2857,7 +2934,7 @@ export class GameUI {
           </div>
         ` : ''}
 
-        ${snap.settings.showControlsHint ? `
+        ${snap.settings.showControlsHint && !snap.touchActive ? `
           <div class="controls-mini">
             <b>WASD</b> Move &nbsp; <b>SHIFT</b> Sprint<br/>
             <b>LMB/RMB</b> Shoot/Aim &nbsp; <b>R</b> Reload<br/>
@@ -3156,7 +3233,41 @@ export class GameUI {
               <canvas id="hud-fullmap" class="fullmap-canvas" width="600" height="600" style="cursor:grab;"></canvas>
             </div>
           `;
-        })() : !snap.pointerLocked && snap.phase !== 'countdown' ? `
+        })() : snap.touchActive && snap.isPortrait && (snap.phase === 'playing' || snap.phase === 'dropping' || snap.phase === 'aircraft') ? `
+          <div class="rotate-overlay">
+            <div style="font-size:48px;">📱↻</div>
+            <b>ROTATE TO LANDSCAPE</b>
+            <div style="font-size:14px;color:#cbd5e1;max-width:300px;">Turn your phone or tablet sideways for the best Battle Royale view and touch controls.</div>
+          </div>
+        ` : snap.touchActive && (snap.phase === 'playing' || snap.phase === 'dropping') && !snap.mapOpen && !snap.inventoryOpen ? `
+          <div class="touch-hud" style="--touch-scale:${snap.settings.buttonSize ?? snap.device.recommendedButtonSize};--touch-opacity:${snap.settings.buttonOpacity ?? 0.78};">
+            <div class="touch-look-zone" id="touch-look"></div>
+            <div class="touch-joystick" id="touch-joy"><div class="touch-joy-knob" id="touch-joy-knob"></div></div>
+            ${snap.inVehicle ? `
+              <button class="touch-btn" id="tb-left" style="left:calc(28px + env(safe-area-inset-left));bottom:calc(32px + env(safe-area-inset-bottom));">◀</button>
+              <button class="touch-btn" id="tb-right" style="left:calc(94px + env(safe-area-inset-left));bottom:calc(32px + env(safe-area-inset-bottom));">▶</button>
+              <button class="touch-btn fire" id="tb-gas" style="right:calc(26px + env(safe-area-inset-right));bottom:calc(34px + env(safe-area-inset-bottom));background:rgba(22,163,74,0.78);">GAS</button>
+              <button class="touch-btn" id="tb-brake" style="right:calc(112px + env(safe-area-inset-right));bottom:calc(34px + env(safe-area-inset-bottom));">BRK</button>
+              <button class="touch-btn pill" id="tb-interact" style="right:calc(26px + env(safe-area-inset-right));bottom:calc(126px + env(safe-area-inset-bottom));">EXIT</button>
+            ` : `
+              <button class="touch-btn fire" id="tb-fire" style="right:calc(24px + env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));">FIRE</button>
+              <button class="touch-btn" id="tb-ads" style="right:calc(112px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));">ADS</button>
+              <button class="touch-btn" id="tb-jump" style="right:calc(28px + env(safe-area-inset-right));bottom:calc(184px + env(safe-area-inset-bottom));">JUMP</button>
+              <button class="touch-btn" id="tb-crouch" style="right:calc(94px + env(safe-area-inset-right));bottom:calc(208px + env(safe-area-inset-bottom));">CRCH</button>
+              <button class="touch-btn" id="tb-prone" style="right:calc(154px + env(safe-area-inset-right));bottom:calc(198px + env(safe-area-inset-bottom));">PRNE</button>
+              <button class="touch-btn" id="tb-reload" style="right:calc(112px + env(safe-area-inset-right));bottom:calc(82px + env(safe-area-inset-bottom));">RLD</button>
+              <button class="touch-btn pill" id="tb-interact" style="right:calc(28px + env(safe-area-inset-right));bottom:calc(246px + env(safe-area-inset-bottom));border-color:#fbbf24;color:#fde68a;">USE / E</button>
+              <button class="touch-btn pill ${snap.autoRunActive ? 'active' : ''}" id="tb-autorun" style="left:calc(26px + env(safe-area-inset-left));bottom:calc(162px + env(safe-area-inset-bottom));">RUN</button>
+              <button class="touch-btn pill" id="tb-grenade" style="right:calc(174px + env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));">GRN</button>
+              <button class="touch-btn pill" id="tb-heal" style="right:calc(174px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));">HEAL</button>
+              <button class="touch-btn pill" id="tb-w1" style="left:calc(50% - 70px);bottom:calc(18px + env(safe-area-inset-bottom));">1</button>
+              <button class="touch-btn pill" id="tb-w2" style="left:calc(50% - 24px);bottom:calc(18px + env(safe-area-inset-bottom));">2</button>
+              <button class="touch-btn pill" id="tb-w3" style="left:calc(50% + 22px);bottom:calc(18px + env(safe-area-inset-bottom));">3</button>
+            `}
+            <button class="touch-btn pill" id="tb-map" style="top:calc(14px + env(safe-area-inset-top));right:calc(112px + env(safe-area-inset-right));">MAP</button>
+            <button class="touch-btn pill" id="tb-inv" style="top:calc(14px + env(safe-area-inset-top));right:calc(172px + env(safe-area-inset-right));">BAG</button>
+          </div>
+        ` : !snap.pointerLocked && !snap.touchActive && snap.phase !== 'countdown' ? `
           <div class="lock-banner" id="lock-resume">
             <div class="lock-card">CLICK TO LOCK MOUSE &amp; PLAY</div>
           </div>
@@ -3167,6 +3278,17 @@ export class GameUI {
     // Draw live minimap & optional full tactical map
     const mini = this.root.querySelector('#hud-minimap') as HTMLCanvasElement | null;
     if (mini) this.drawMap(mini, snap, true);
+
+    const vitals = this.root.querySelector('.vitals-panel') as HTMLElement | null;
+    if (vitals && snap.touchActive) {
+      vitals.style.marginBottom = '196px';
+      vitals.style.width = '210px';
+    }
+
+    // Wire multi-touch joystick, camera look zone & action buttons (isolated pointer IDs for zero conflict!)
+    if (snap.touchActive) {
+      this.bindTouchControls();
+    }
 
     const full = this.root.querySelector('#hud-fullmap') as HTMLCanvasElement | null;
     if (full) {
@@ -3530,5 +3652,130 @@ export class GameUI {
     if (zoomed && this.minimapRotate) {
       ctx.restore();
     }
+  }
+
+  private bindTouchControls(): void {
+    // 1. Left Virtual Thumb Joystick (isolated pointerId)
+    const joy = this.root.querySelector('#touch-joy') as HTMLElement | null;
+    const knob = this.root.querySelector('#touch-joy-knob') as HTMLElement | null;
+    if (joy && knob && !joy.dataset.bound) {
+      joy.dataset.bound = '1';
+      let joyPid: number | null = null;
+      const updateJoy = (ev: PointerEvent) => {
+        const rect = joy.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const maxR = rect.width * 0.4;
+        let dx = ev.clientX - cx;
+        let dy = ev.clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        this.engine.setVirtualMove(dx / maxR, -dy / maxR);
+      };
+      joy.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        joyPid = ev.pointerId;
+        joy.setPointerCapture?.(ev.pointerId);
+        updateJoy(ev);
+      });
+      joy.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== joyPid) return;
+        ev.preventDefault();
+        updateJoy(ev);
+      });
+      const resetJoy = (ev: PointerEvent) => {
+        if (ev.pointerId !== joyPid) return;
+        joyPid = null;
+        knob.style.transform = 'translate(0px, 0px)';
+        this.engine.setVirtualMove(0, 0);
+      };
+      joy.addEventListener('pointerup', resetJoy);
+      joy.addEventListener('pointercancel', resetJoy);
+    }
+
+    // 2. Right Camera Look Zone (isolated pointerId for simultaneous aim + move + shoot!)
+    const look = this.root.querySelector('#touch-look') as HTMLElement | null;
+    if (look && !look.dataset.bound) {
+      look.dataset.bound = '1';
+      let lookPid: number | null = null;
+      let lastX = 0;
+      let lastY = 0;
+      look.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        if (lookPid !== null) return;
+        lookPid = ev.pointerId;
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+        look.setPointerCapture?.(ev.pointerId);
+      });
+      look.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== lookPid) return;
+        ev.preventDefault();
+        this.engine.addVirtualLook(ev.clientX - lastX, ev.clientY - lastY);
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+      });
+      const endLook = (ev: PointerEvent) => {
+        if (ev.pointerId !== lookPid) return;
+        lookPid = null;
+      };
+      look.addEventListener('pointerup', endLook);
+      look.addEventListener('pointercancel', endLook);
+    }
+
+    const bindHold = (sel: string, fn: (down: boolean) => void) => {
+      const el = this.root.querySelector(sel) as HTMLElement | null;
+      if (!el || el.dataset.bound) return;
+      el.dataset.bound = '1';
+      el.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        el.classList.add('active');
+        fn(true);
+      });
+      const up = (ev: PointerEvent) => {
+        ev.preventDefault();
+        el.classList.remove('active');
+        fn(false);
+      };
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    };
+
+    const bindTap = (sel: string, fn: () => void) => {
+      const el = this.root.querySelector(sel) as HTMLElement | null;
+      if (!el || el.dataset.bound) return;
+      el.dataset.bound = '1';
+      el.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        fn();
+      });
+    };
+
+    // Foot + Vehicle bindings
+    bindHold('#tb-fire', (d) => this.engine.setVirtualFire(d));
+    bindHold('#tb-ads', (d) => this.engine.setVirtualAim(d));
+    bindHold('#tb-gas', (d) => this.engine.setVirtualKey('KeyW', d));
+    bindHold('#tb-brake', (d) => this.engine.setVirtualKey('KeyS', d));
+    bindHold('#tb-left', (d) => this.engine.setVirtualKey('KeyA', d));
+    bindHold('#tb-right', (d) => this.engine.setVirtualKey('KeyD', d));
+
+    bindTap('#tb-jump', () => this.engine.triggerVirtualPress('Space'));
+    bindTap('#tb-crouch', () => this.engine.triggerVirtualPress('KeyC'));
+    bindTap('#tb-prone', () => this.engine.triggerVirtualPress('KeyZ'));
+    bindTap('#tb-reload', () => this.engine.triggerVirtualPress('KeyR'));
+    bindTap('#tb-interact', () => this.engine.triggerVirtualPress('KeyE'));
+    bindTap('#tb-grenade', () => this.engine.triggerVirtualPress('KeyG'));
+    bindTap('#tb-heal', () => this.engine.triggerVirtualPress('Digit8'));
+    bindTap('#tb-w1', () => this.engine.triggerVirtualPress('Digit1'));
+    bindTap('#tb-w2', () => this.engine.triggerVirtualPress('Digit2'));
+    bindTap('#tb-w3', () => this.engine.triggerVirtualPress('Digit3'));
+    bindTap('#tb-map', () => this.engine.triggerVirtualPress('KeyM'));
+    bindTap('#tb-inv', () => this.engine.triggerVirtualPress('Tab'));
+    bindTap('#tb-autorun', () => this.engine.toggleAutoRun());
   }
 }

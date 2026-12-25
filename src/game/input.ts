@@ -28,6 +28,14 @@ export class InputManager {
   private leftJustPressed = false;
   public wheelDelta = 0;
   public pointerLocked = false;
+  public virtualMoveX = 0; // -1 (left) .. +1 (right) from left touch joystick
+  public virtualMoveY = 0; // -1 (back) .. +1 (forward) from left touch joystick
+  public autoRunActive = false;
+  private virtualSens = 1.0;
+  private virtualAimToggle = false;
+  private gyroEnabled = false;
+  private lastGyroBeta: number | null = null;
+  private lastGyroGamma: number | null = null;
   private sensitivity = 1.0;
   private adsSensitivity = 0.78;
   private scopeSensitivity = 0.55;
@@ -47,7 +55,78 @@ export class InputManager {
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onWindowBlur);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    window.addEventListener('deviceorientation', this.onGyroMove);
   }
+
+  public setTouchOptions(opts: { joystickSensitivity?: number; gyroEnabled?: boolean; aimMode?: 'hold' | 'toggle' }): void {
+    if (opts.joystickSensitivity !== undefined) this.virtualSens = Math.max(0.5, Math.min(2.0, opts.joystickSensitivity));
+    if (opts.gyroEnabled !== undefined) {
+      this.gyroEnabled = opts.gyroEnabled;
+      this.lastGyroBeta = null;
+      this.lastGyroGamma = null;
+    }
+    if (opts.aimMode === 'hold') this.virtualAimToggle = false;
+  }
+
+  public setVirtualMove(x: number, y: number): void {
+    this.virtualMoveX = Math.max(-1, Math.min(1, x));
+    this.virtualMoveY = Math.max(-1, Math.min(1, y));
+  }
+
+  public addVirtualLook(dxPx: number, dyPx: number): void {
+    const modeMult =
+      this.sensMode === 'scope'
+        ? this.scopeSensitivity
+        : this.sensMode === 'ads'
+        ? this.adsSensitivity
+        : 1.0;
+    const scale = 0.0052 * this.sensitivity * this.virtualSens * modeMult;
+    this.mouseDeltaX += dxPx * scale;
+    this.mouseDeltaY += dyPx * scale * (this.invertY ? -1 : 1);
+  }
+
+  public setVirtualFire(down: boolean): void {
+    if (down && !this.mouseDownLeft) this.leftJustPressed = true;
+    this.mouseDownLeft = down;
+  }
+
+  public setVirtualAim(down: boolean, toggleMode = false): void {
+    if (toggleMode) {
+      if (down) {
+        this.virtualAimToggle = !this.virtualAimToggle;
+        this.mouseDownRight = this.virtualAimToggle;
+      }
+    } else {
+      this.mouseDownRight = down;
+    }
+  }
+
+  public setVirtualKey(code: string, down: boolean): void {
+    if (down) {
+      if (!this.keys.has(code)) this.justPressed.add(code);
+      this.keys.add(code);
+    } else {
+      this.keys.delete(code);
+    }
+  }
+
+  public triggerVirtualPress(code: string): void {
+    this.justPressed.add(code);
+  }
+
+  private onGyroMove = (e: DeviceOrientationEvent): void => {
+    if (!this.gyroEnabled || !this.gameplayActive || e.beta === null || e.gamma === null) return;
+    if (this.lastGyroBeta !== null && this.lastGyroGamma !== null) {
+      const dGamma = e.gamma - this.lastGyroGamma;
+      const dBeta = e.beta - this.lastGyroBeta;
+      if (Math.abs(dGamma) < 25 && Math.abs(dBeta) < 25) {
+        this.mouseDeltaX += dGamma * 0.004 * this.sensitivity;
+        this.mouseDeltaY -= dBeta * 0.003 * this.sensitivity * (this.invertY ? -1 : 1);
+      }
+    }
+    this.lastGyroBeta = e.beta;
+    this.lastGyroGamma = e.gamma;
+  };
 
   public setSettings(
     sensitivity: number,
@@ -108,6 +187,9 @@ export class InputManager {
     this.mouseDownLeft = false;
     this.mouseDownRight = false;
     this.leftJustPressed = false;
+    this.virtualMoveX = 0;
+    this.virtualMoveY = 0;
+    this.virtualAimToggle = false;
   };
 
   private onPointerLockChange = (): void => {
@@ -217,6 +299,7 @@ export class InputManager {
   }
 
   public dispose(): void {
+    window.removeEventListener('deviceorientation', this.onGyroMove);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousemove', this.onMouseMove);

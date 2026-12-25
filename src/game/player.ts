@@ -345,9 +345,9 @@ export class PlayerController {
 
     this.rig.root.visible = this.perspective === 'tpp' || this.isDropping;
 
-    // Input direction
-    let moveFwd = 0;
-    let moveRight = 0;
+    // Input direction (PC WASD/Arrows + Mobile Virtual Joystick + Auto-Run)
+    let moveFwd = input.virtualMoveY + (input.autoRunActive ? 1 : 0);
+    let moveRight = input.virtualMoveX;
     if (input.isDown('KeyW') || input.isDown('ArrowUp')) moveFwd += 1;
     if (input.isDown('KeyS') || input.isDown('ArrowDown')) moveFwd -= 1;
     if (input.isDown('KeyD') || input.isDown('ArrowRight')) moveRight += 1;

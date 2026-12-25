@@ -240,8 +240,8 @@ export class CharacterRig {
     const csCtx = csCanvas.getContext('2d');
     if (csCtx) {
       const grad = csCtx.createRadialGradient(32, 32, 4, 32, 32, 30);
-      grad.addColorStop(0, 'rgba(0,0,0,0.48)');
-      grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+      grad.addColorStop(0, 'rgba(0,0,0,0.62)');
+      grad.addColorStop(0.55, 'rgba(0,0,0,0.28)');
       grad.addColorStop(1, 'rgba(0,0,0,0.0)');
       csCtx.fillStyle = grad;
       csCtx.fillRect(0, 0, 64, 64);
@@ -450,9 +450,13 @@ export class CharacterRig {
             m.envMapIntensity = 1.05;
           } else {
             m.color.multiply(outfitTint);
-            m.roughness = 0.86;
-            m.metalness = 0.02;
-            m.envMapIntensity = 0.82;
+            // Prevent black shirts/pants from crushing into flat featureless silhouettes in daylight
+            if (m.color.r + m.color.g + m.color.b < 0.28) {
+              m.color.lerp(new THREE.Color(0x4a5568), 0.35);
+            }
+            m.roughness = 0.78;
+            m.metalness = 0.04;
+            m.envMapIntensity = 1.15;
           }
           return m;
         };
