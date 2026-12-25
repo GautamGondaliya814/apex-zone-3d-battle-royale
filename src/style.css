@@ -1151,24 +1151,175 @@ html, body, #game-canvas {
 }
 
 @media (max-width: 920px), (max-height: 540px) {
-  .menu-panel, .menu-card {
-    max-width: 94vw !important;
+  .menu-screen {
+    padding: 10px 14px !important;
+    padding-left: calc(14px + env(safe-area-inset-left)) !important;
+    padding-right: calc(14px + env(safe-area-inset-right)) !important;
+    padding-top: calc(10px + env(safe-area-inset-top)) !important;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+    background: linear-gradient(180deg, rgba(9, 13, 19, 0.82) 0%, rgba(9, 13, 19, 0.56) 55%, rgba(9, 13, 19, 0.84) 100%) !important;
+  }
+  .brand-title {
+    font-size: clamp(38px, 8vw, 54px) !important;
+    line-height: 0.88 !important;
+  }
+  .brand-kicker {
+    font-size: 10px !important;
+    letter-spacing: 0.14em !important;
+    margin-bottom: 2px !important;
+  }
+  .brand-sub {
+    font-size: 11px !important;
+    margin-top: 2px !important;
+  }
+  .menu-actions {
+    max-width: 100% !important;
+    margin-top: 8px !important;
+    gap: 6px !important;
+  }
+  .btn {
+    font-size: 12px !important;
+    padding: 7px 10px !important;
+    letter-spacing: 0.06em !important;
+    white-space: nowrap !important;
+  }
+  .btn-primary {
+    font-size: 16px !important;
+    padding: 9px 14px !important;
+    white-space: nowrap !important;
+  }
+  .menu-footer {
+    gap: 6px !important;
+    margin-top: 8px !important;
+  }
+  .menu-pills {
+    gap: 4px !important;
+  }
+  .pill {
+    font-size: 9.5px !important;
+    padding: 3px 7px !important;
+    letter-spacing: 0.04em !important;
   }
   .modal-card {
     width: 96vw !important;
     max-height: 92vh !important;
     padding: 12px !important;
   }
+  .hud-top {
+    top: calc(6px + env(safe-area-inset-top)) !important;
+    left: calc(8px + env(safe-area-inset-left)) !important;
+    right: calc(8px + env(safe-area-inset-right)) !important;
+    gap: 6px !important;
+  }
+  .stat-cluster {
+    gap: 4px !important;
+  }
+  .stat-box {
+    min-width: 48px !important;
+    padding: 3px 7px !important;
+  }
+  .stat-val {
+    font-size: 20px !important;
+  }
+  .stat-lbl {
+    font-size: 8px !important;
+  }
+  .compass-bar {
+    width: 170px !important;
+    height: 22px !important;
+    font-size: 9px !important;
+  }
+  .minimap-wrap {
+    top: calc(48px + env(safe-area-inset-top)) !important;
+    right: calc(8px + env(safe-area-inset-right)) !important;
+    width: 94px !important;
+    gap: 3px !important;
+  }
+  .minimap-canvas {
+    width: 94px !important;
+    height: 94px !important;
+  }
+  .zone-banner {
+    font-size: 9px !important;
+    padding: 2px 5px !important;
+  }
   .hud-bottom {
-    left: calc(10px + env(safe-area-inset-left));
-    right: calc(10px + env(safe-area-inset-right));
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    gap: 8px;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    bottom: calc(6px + env(safe-area-inset-bottom)) !important;
+    gap: 6px !important;
+    align-items: center !important;
+    flex-direction: column-reverse !important;
   }
   .vitals-panel {
-    width: 190px;
-    padding: 6px 8px;
-    font-size: 10px;
+    width: 185px !important;
+    padding: 4px 8px !important;
+    font-size: 9px !important;
+    margin: 0 !important;
+  }
+  .vitals-panel .gear-row,
+  .vitals-panel .heal-bar-row {
+    display: none !important;
+  }
+  .bar-bg {
+    height: 7px !important;
+  }
+  .bar-row {
+    margin-bottom: 3px !important;
+    gap: 5px !important;
+  }
+  .bar-lbl {
+    width: 34px !important;
+    font-size: 9px !important;
+  }
+  .weapons-panel {
+    gap: 4px !important;
+    align-items: stretch !important;
+  }
+  .wep-slot {
+    min-width: 72px !important;
+    padding: 3px 6px !important;
+  }
+  .wep-slot .wep-name {
+    font-size: 11px !important;
+    line-height: 1.05 !important;
+  }
+  .wep-slot .wep-ammo {
+    font-size: 14px !important;
+    line-height: 1.1 !important;
+  }
+  .wep-slot > div:nth-child(2):not(.wep-ammo) {
+    display: none !important;
+  }
+  .toast-banner {
+    top: calc(36px + env(safe-area-inset-top)) !important;
+    font-size: 10px !important;
+    padding: 4px 10px !important;
+    max-width: 58vw !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .touch-joystick {
+    left: calc(14px + env(safe-area-inset-left)) !important;
+    bottom: calc(14px + env(safe-area-inset-bottom)) !important;
+    width: calc(96px * var(--touch-scale, 1)) !important;
+    height: calc(96px * var(--touch-scale, 1)) !important;
+  }
+  .touch-btn {
+    min-width: calc(40px * var(--touch-scale, 1)) !important;
+    height: calc(40px * var(--touch-scale, 1)) !important;
+    font-size: calc(9.5px * var(--touch-scale, 1)) !important;
+  }
+  .touch-btn.fire {
+    width: calc(60px * var(--touch-scale, 1)) !important;
+    height: calc(60px * var(--touch-scale, 1)) !important;
+    font-size: calc(11px * var(--touch-scale, 1)) !important;
+  }
+  .touch-btn.pill {
+    height: calc(30px * var(--touch-scale, 1)) !important;
+    padding: 0 8px !important;
   }
   .settings-grid {
     grid-template-columns: 1fr !important;
@@ -1179,5 +1330,110 @@ html, body, #game-canvas {
   .fullmap-canvas {
     width: min(82vw, 82vh) !important;
     height: min(82vw, 82vh) !important;
+  }
+}
+
+/* Extra-compact 2-column menu layout & low-profile HUD on short landscape phones (e.g. 844x390) */
+@media (max-height: 460px) and (orientation: landscape) {
+  .menu-screen {
+    justify-content: space-between !important;
+    padding: 8px calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left)) !important;
+  }
+  .menu-screen > .brand-block {
+    display: grid !important;
+    grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.35fr) !important;
+    gap: 16px !important;
+    align-items: start !important;
+    width: 100% !important;
+  }
+  .menu-brand-col > div:first-child {
+    margin-bottom: 8px !important;
+    padding: 5px 10px !important;
+  }
+  .brand-title {
+    font-size: 46px !important;
+    line-height: 0.86 !important;
+  }
+  .menu-actions {
+    display: flex !important;
+    flex-direction: column !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    gap: 4px !important;
+    margin-top: 0 !important;
+  }
+  .menu-actions > * {
+    margin: 0 !important;
+    width: 100% !important;
+  }
+  .menu-actions > div {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 4px !important;
+  }
+  .menu-actions > div > button {
+    font-size: 9.5px !important;
+    padding: 4px 6px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .btn-primary {
+    font-size: 13px !important;
+    padding: 5px 10px !important;
+  }
+  .menu-actions > #btn-maps {
+    font-size: 10px !important;
+    padding: 4px 8px !important;
+  }
+  .menu-footer {
+    margin-top: 2px !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+  }
+  .menu-footer .pill {
+    font-size: 8.5px !important;
+    padding: 2px 6px !important;
+  }
+  .hud-bottom {
+    flex-direction: row !important;
+    align-items: flex-end !important;
+    gap: 6px !important;
+    bottom: calc(4px + env(safe-area-inset-bottom)) !important;
+  }
+  .vitals-panel {
+    width: 152px !important;
+    padding: 3px 6px !important;
+    gap: 0 !important;
+  }
+  .vitals-panel .bar-row {
+    margin-bottom: 1px !important;
+    gap: 4px !important;
+  }
+  .vitals-panel .bar-bg {
+    height: 5px !important;
+  }
+  .vitals-panel .bar-bg.thin {
+    height: 3.5px !important;
+  }
+  .vitals-panel .bar-lbl {
+    width: 30px !important;
+    font-size: 8px !important;
+  }
+  .vitals-panel .bar-row > div:last-child {
+    font-size: 9px !important;
+    width: 26px !important;
+  }
+  .wep-slot {
+    min-width: 66px !important;
+    padding: 3px 6px !important;
+  }
+  .wep-slot .wep-name {
+    font-size: 10px !important;
+  }
+  .wep-slot .wep-ammo {
+    font-size: 12px !important;
   }
 }

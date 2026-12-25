@@ -3,7 +3,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyDevice, shouldFrameRun } from '../../src/game/device.ts';
+import {
+  AdaptivePerfScaler,
+  classifyDevice,
+  getPerformanceModePatch,
+  probeGpuCapabilities,
+  shouldFrameRun,
+} from '../../src/game/device.ts';
 
 test('classifies desktop, tablet, Android phone, and iPhone Safari accurately', () => {
   const desktop = classifyDevice({
@@ -70,4 +76,46 @@ test('FPS limiter permits unlimited frames and enforces 30/60 FPS caps cleanly',
   assert.equal(shouldFrameRun(134, 100, 30), true);  // 34ms >= 33.3ms
   assert.equal(shouldFrameRun(110, 100, 60), false); // 10ms < 16.6ms
   assert.equal(shouldFrameRun(117, 100, 60), true);  // 17ms >= 16.6ms
+});
+
+test('probeGpuCapabilities, performance modes & AdaptivePerfScaler behave safely', () => {
+  const lowGl = {
+    MAX_TEXTURE_SIZE: 1,
+    MAX_RENDERBUFFER_SIZE: 2,
+    getParameter: (p) => (p === 1 ? 4096 : p === 2 ? 4096 : 'SwiftShader Software Renderer'),
+    getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 3 }),
+  };
+  assert.equal(probeGpuCapabilities(lowGl).tier, 'low');
+
+  const highGl = {
+    MAX_TEXTURE_SIZE: 1,
+    MAX_RENDERBUFFER_SIZE: 2,
+    getParameter: (p) => (p === 1 ? 16384 : p === 2 ? 16384 : 'Apple M3 Pro'),
+    getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 3 }),
+  };
+  assert.equal(probeGpuCapabilities(highGl).tier, 'high');
+
+  const bat = getPerformanceModePatch('battery');
+  assert.equal(bat.quality, 'very_low');
+  assert.equal(bat.fpsLimit, 30);
+  const qual = getPerformanceModePatch('quality');
+  assert.equal(qual.quality, 'ultra');
+  assert.equal(qual.postProcessing, true);
+
+  // Adaptive scaler leaves healthy 60 FPS untouched
+  const healthy = new AdaptivePerfScaler(1.0);
+  let res = { changed: false, nextScale: 1.0, avgFps: 60 };
+  for (let i = 0; i < 200; i++) res = healthy.sample(16.6, i * 17);
+  assert.equal(res.changed, false);
+  assert.equal(healthy.currentScale, 1.0);
+
+  // Sustained slow frames (~18 FPS = 55ms) step resolution down smoothly
+  const slow = new AdaptivePerfScaler(1.0);
+  let dropped = false;
+  for (let i = 0; i < 80; i++) {
+    const out = slow.sample(55, 10_000 + i * 55);
+    if (out.changed) dropped = true;
+  }
+  assert.equal(dropped, true);
+  assert.ok(slow.currentScale < 1.0 && slow.currentScale >= 0.6);
 });

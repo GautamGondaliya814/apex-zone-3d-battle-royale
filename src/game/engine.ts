@@ -21,7 +21,17 @@ import {
 import { TransportAircraft } from './aircraft';
 import { MapId, getMapDef } from './maps';
 import { FixedTimestepAccumulator } from './physics';
-import { DeviceProfile, checkWebGLSupport, detectBrowserDevice, shouldFrameRun } from './device';
+import {
+  AdaptivePerfScaler,
+  DeviceProfile,
+  GpuInfo,
+  PerformanceModePreset,
+  checkWebGLSupport,
+  detectBrowserDevice,
+  getPerformanceModePatch,
+  probeGpuCapabilities,
+  shouldFrameRun,
+} from './device';
 import {
   ActiveWorldEvent,
   DEFAULT_LOCAL_EVENT_CONFIGS,
@@ -366,6 +376,9 @@ export class GameEngine {
   private readonly _expOrigin = new THREE.Vector3();
   private readonly _expUp = new THREE.Vector3(0, 1, 0);
   public device: DeviceProfile = detectBrowserDevice();
+  public gpuInfo: GpuInfo = { maxTextureSize: 4096, maxRenderbufferSize: 4096, rendererName: 'unknown', tier: 'medium' };
+  private adaptiveScaler = new AdaptivePerfScaler(1.0);
+  private tabHidden = false;
   private webglError = '';
   private lastLimitedRenderMs = 0;
   private stunFlash = 0;
@@ -428,6 +441,12 @@ export class GameEngine {
 
     const effInitQ = this.settings.quality === 'auto' ? this.device.recommendedQuality : this.settings.quality;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.settings.antialias ?? (effInitQ !== 'low' && effInitQ !== 'very_low'), powerPreference: 'high-performance' });
+    this.gpuInfo = probeGpuCapabilities(this.renderer.getContext());
+    if (this.settings.quality === 'auto' && this.gpuInfo.tier === 'low') {
+      this.device.recommendedQuality = this.device.kind === 'mobile' ? 'very_low' : 'low';
+      this.device.recommendedScale = this.device.kind === 'mobile' ? 0.72 : 0.85;
+    }
+    this.adaptiveScaler.reset(this.device.recommendedScale);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = effInitQ !== 'low' && effInitQ !== 'very_low';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -742,6 +761,7 @@ export class GameEngine {
     this.loot.spawnFromPoints(this.world.lootSpawns);
 
     window.addEventListener('resize', this.onResize);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     canvas.addEventListener('click', () => {
       this.audio.unlock();
       if ((this.state.phase === 'playing' || this.state.phase === 'dropping' || this.state.phase === 'aircraft') && !this.mapOpen && !this.inventoryOpen) {
@@ -1372,6 +1392,13 @@ export class GameEngine {
     if (res.ok) this.audio.playPickup();
     this.showToast(res.msg, 2.2);
     this.emitHud();
+  }
+
+  public applyPerformanceMode(mode: PerformanceModePreset): void {
+    const patch = getPerformanceModePatch(mode);
+    this.adaptiveScaler.reset(patch.resolutionScale);
+    this.updateSettings(patch);
+    this.showToast(`PERFORMANCE MODE: ${mode.toUpperCase()}`, 1.8);
   }
 
   public resetSettingsToDefault(): void {
@@ -2179,6 +2206,13 @@ export class GameEngine {
     this.toastTimer = duration;
   }
 
+  private onVisibilityChange = (): void => {
+    this.tabHidden = document.hidden;
+    if (!this.tabHidden) {
+      this.lastTime = performance.now();
+    }
+  };
+
   private onResize = (): void => {
     this.device = detectBrowserDevice();
     this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -2189,12 +2223,24 @@ export class GameEngine {
 
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
+    // Thermal & battery protection: skip rendering when browser tab/app is backgrounded!
+    if (this.tabHidden) return;
     const fpsCap = this.settings.fpsLimit ?? 0;
     if (!shouldFrameRun(now, this.lastLimitedRenderMs, fpsCap)) {
       return;
     }
     this.lastLimitedRenderMs = now;
     const rawMs = Math.max(0.1, now - this.lastTime);
+    // Adaptive thermal/resolution scaler (ONLY steps down in Auto mode after sustained <26 FPS!)
+    if ((this.settings.quality === 'auto' || this.device.kind === 'mobile') && this.state.phase === 'playing') {
+      const ad = this.adaptiveScaler.sample(rawMs, now);
+      if (ad.changed) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5) * ad.nextScale;
+        this.renderer.setPixelRatio(dpr);
+        this.postFx.resize(window.innerWidth, window.innerHeight, dpr);
+        this.showToast(`AUTO-OPTIMIZED: ${Math.round(ad.nextScale * 100)}% SCALE (${Math.round(ad.avgFps)} FPS)`, 2.2);
+      }
+    }
     const dt = Math.min(0.05, rawMs / 1000);
     this.lastTime = now;
     this.elapsed += dt;
@@ -3881,6 +3927,7 @@ export class GameEngine {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.input.dispose();
     this.postFx.dispose();
     this.sun.shadow.map?.dispose();

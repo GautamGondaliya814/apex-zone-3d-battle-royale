@@ -337,21 +337,23 @@ export class GameUI {
     this.root.innerHTML = `
       <div class="menu-screen">
         <div class="brand-block">
-          <div style="display:flex;align-items:center;gap:12px;background:rgba(15,23,42,0.82);border-left:3px solid #f59e0b;padding:8px 14px;margin-bottom:14px;max-width:340px;">
-            <div style="width:38px;height:38px;border-radius:4px;background:linear-gradient(135deg,#f59e0b,#b45309);display:flex;align-items:center;justify-content:center;font-family:'Teko',sans-serif;font-size:22px;font-weight:700;color:#0f172a;">L${pf.level}</div>
-            <div style="flex:1;">
-              <div style="display:flex;justify-content:space-between;font-size:13px;"><b>${s.playerName}</b><span style="color:#fbbf24;">${pf.bp} BP</span></div>
-              <div style="font-size:10px;color:#94a3b8;">${pf.playerId} • XP ${pf.xp}/${xpNeed}</div>
-              <div style="height:4px;background:rgba(255,255,255,0.14);margin-top:3px;"><div style="height:100%;width:${xpPct}%;background:#f59e0b;"></div></div>
+          <div class="menu-brand-col">
+            <div style="display:flex;align-items:center;gap:12px;background:rgba(15,23,42,0.82);border-left:3px solid #f59e0b;padding:8px 14px;margin-bottom:14px;max-width:340px;">
+              <div style="width:38px;height:38px;border-radius:4px;background:linear-gradient(135deg,#f59e0b,#b45309);display:flex;align-items:center;justify-content:center;font-family:'Teko',sans-serif;font-size:22px;font-weight:700;color:#0f172a;">L${pf.level}</div>
+              <div style="flex:1;">
+                <div style="display:flex;justify-content:space-between;font-size:13px;"><b>${s.playerName}</b><span style="color:#fbbf24;">${pf.bp} BP</span></div>
+                <div style="font-size:10px;color:#94a3b8;">${pf.playerId} • XP ${pf.xp}/${xpNeed}</div>
+                <div style="height:4px;background:rgba(255,255,255,0.14);margin-top:3px;"><div style="height:100%;width:${xpPct}%;background:#f59e0b;"></div></div>
+              </div>
             </div>
-          </div>
 
-          <div class="brand-kicker">● REALISTIC 3D BATTLE ROYALE • <span style="color:${getRankForRp(pf.rp).color};">${getRankForRp(pf.rp).name.toUpperCase()} (${pf.rp} RP)</span></div>
-          <div class="brand-title">APEX <span>ZONE</span></div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;">
-            ${(['solo', 'duo', 'squad'] as const).map((m) => `<button class="btn" data-lmode="${m}" style="padding:4px 12px;font-size:12px;background:${snap.lobbyMode === m ? 'rgba(245,158,11,0.28)' : 'rgba(15,23,42,0.75)'};border-color:${snap.lobbyMode === m ? '#f59e0b' : 'rgba(255,255,255,0.15)'};">${m.toUpperCase()}</button>`).join('')}
-            <span style="width:10px;"></span>
-            ${(['casual', 'ranked'] as const).map((mt) => `<button class="btn" data-mtype="${mt}" style="padding:4px 12px;font-size:12px;background:${snap.lobbyMatchType === mt ? (mt === 'ranked' ? 'rgba(244,63,94,0.3)' : 'rgba(56,189,248,0.25)') : 'rgba(15,23,42,0.75)'};border-color:${snap.lobbyMatchType === mt ? (mt === 'ranked' ? '#f43f5e' : '#38bdf8') : 'rgba(255,255,255,0.15)'};">${mt.toUpperCase()}</button>`).join('')}
+            <div class="brand-kicker">● REALISTIC 3D BATTLE ROYALE • <span style="color:${getRankForRp(pf.rp).color};">${getRankForRp(pf.rp).name.toUpperCase()} (${pf.rp} RP)</span></div>
+            <div class="brand-title">APEX <span>ZONE</span></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;">
+              ${(['solo', 'duo', 'squad'] as const).map((m) => `<button class="btn" data-lmode="${m}" style="padding:4px 12px;font-size:12px;background:${snap.lobbyMode === m ? 'rgba(245,158,11,0.28)' : 'rgba(15,23,42,0.75)'};border-color:${snap.lobbyMode === m ? '#f59e0b' : 'rgba(255,255,255,0.15)'};">${m.toUpperCase()}</button>`).join('')}
+              <span style="width:10px;"></span>
+              ${(['casual', 'ranked'] as const).map((mt) => `<button class="btn" data-mtype="${mt}" style="padding:4px 12px;font-size:12px;background:${snap.lobbyMatchType === mt ? (mt === 'ranked' ? 'rgba(244,63,94,0.3)' : 'rgba(56,189,248,0.25)') : 'rgba(15,23,42,0.75)'};border-color:${snap.lobbyMatchType === mt ? (mt === 'ranked' ? '#f43f5e' : '#38bdf8') : 'rgba(255,255,255,0.15)'};">${mt.toUpperCase()}</button>`).join('')}
+            </div>
           </div>
 
           <div class="menu-actions" style="max-width:320px;gap:7px;margin-top:14px;">
@@ -1180,6 +1182,13 @@ export class GameUI {
             ${(['graphics', 'audio', 'controls'] as const).map((t) => `<button class="btn ${this.settingsTab === t ? 'btn-primary' : ''}" data-stab="${t}" style="padding:6px 16px;font-size:13px;">${t.toUpperCase()}</button>`).join('')}
           </div>
           ${this.settingsTab === 'graphics' ? `
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+              <span style="font-size:11px;color:#94a3b8;align-self:center;margin-right:4px;font-weight:700;">QUICK MODE:</span>
+              <button class="btn" style="padding:4px 10px;font-size:11px;" data-perfmode="battery">BATTERY SAVER</button>
+              <button class="btn" style="padding:4px 10px;font-size:11px;" data-perfmode="performance">PERFORMANCE</button>
+              <button class="btn" style="padding:4px 10px;font-size:11px;" data-perfmode="balanced">BALANCED</button>
+              <button class="btn" style="padding:4px 10px;font-size:11px;" data-perfmode="quality">QUALITY</button>
+            </div>
             <div class="settings-grid">
               <div class="field">
                 <label>Callsign</label>
@@ -1872,6 +1881,13 @@ export class GameUI {
     });
     this.root.querySelector('#set-qual')?.addEventListener('change', (e) => {
       this.engine.updateSettings({ quality: (e.target as HTMLSelectElement).value as HudSnapshot['settings']['quality'] });
+    });
+    this.root.querySelectorAll('[data-perfmode]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const mode = (el as HTMLElement).dataset.perfmode as 'battery' | 'performance' | 'balanced' | 'quality';
+        this.engine.applyPerformanceMode(mode);
+        if (this.lastSnap) this.renderMenu(this.lastSnap);
+      });
     });
     this.root.querySelector('#set-fpscap')?.addEventListener('change', (e) => {
       this.engine.updateSettings({ fpsLimit: parseInt((e.target as HTMLSelectElement).value, 10) as 0 | 30 | 60 | 90 | 120 });
@@ -3004,17 +3020,16 @@ export class GameUI {
           const acc = ts.shotsFired > 0 ? Math.round((ts.shotsHit / ts.shotsFired) * 100) : 0;
           const avgDmg = ts.shotsHit > 0 ? Math.round(ts.totalDamage / ts.shotsHit) : 0;
           return `
-            <div style="position:fixed;top:76px;left:16px;background:rgba(12,18,28,0.86);border-left:3px solid #22c55e;padding:9px 12px;font-size:11px;min-width:205px;backdrop-filter:blur(6px);">
-              <div style="color:#22c55e;font-weight:700;letter-spacing:0.14em;margin-bottom:4px;">TRAINING RANGE • [U] MENU</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;color:#e2e8f0;">
+            <div style="position:fixed;${snap.touchActive ? 'top:50px;left:8px;padding:5px 8px;font-size:9px;min-width:142px;' : 'top:76px;left:16px;padding:9px 12px;font-size:11px;min-width:205px;'}background:rgba(12,18,28,0.86);border-left:3px solid #22c55e;backdrop-filter:blur(6px);">
+              <div style="color:#22c55e;font-weight:700;letter-spacing:0.1em;margin-bottom:3px;">${snap.touchActive ? 'TRAINING RANGE' : 'TRAINING RANGE • [U] MENU'}</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;color:#e2e8f0;">
                 <span>Shots: <b>${ts.shotsFired}</b></span><span>Hits: <b>${ts.shotsHit}</b></span>
-                <span>Accuracy: <b style="color:#fbbf24;">${acc}%</b></span><span>Headshots: <b style="color:#f43f5e;">${ts.headshots}</b></span>
-                <span>Avg DMG: <b>${avgDmg}</b></span><span>Dist: <b>${ts.lastTargetDist}m</b></span>
-                <span>Reload: <b>${ts.lastReloadSec.toFixed(1)}s</b></span><span>React: <b>${ts.avgReactionMs}ms</b></span>
+                <span>Acc: <b style="color:#fbbf24;">${acc}%</b></span><span>HS: <b style="color:#f43f5e;">${ts.headshots}</b></span>
+                ${snap.touchActive ? '' : `<span>Avg DMG: <b>${avgDmg}</b></span><span>Dist: <b>${ts.lastTargetDist}m</b></span><span>Reload: <b>${ts.lastReloadSec.toFixed(1)}s</b></span><span>React: <b>${ts.avgReactionMs}ms</b></span>`}
               </div>
-              <div style="margin-top:5px;display:flex;gap:4px;">
-                <button class="btn interactive" id="btn-tr-open" style="padding:3px 8px;font-size:10px;">[U] MENU</button>
-                <button class="btn interactive" id="btn-tr-reset-hud" style="padding:3px 8px;font-size:10px;">RESET</button>
+              <div style="margin-top:4px;display:flex;gap:4px;">
+                <button class="btn interactive" id="btn-tr-open" style="padding:2px 7px;font-size:9.5px;">${snap.touchActive ? 'MENU' : '[U] MENU'}</button>
+                <button class="btn interactive" id="btn-tr-reset-hud" style="padding:2px 7px;font-size:9.5px;">RESET</button>
               </div>
             </div>
           `;
@@ -3250,22 +3265,19 @@ export class GameUI {
               <button class="touch-btn" id="tb-brake" style="right:calc(112px + env(safe-area-inset-right));bottom:calc(34px + env(safe-area-inset-bottom));">BRK</button>
               <button class="touch-btn pill" id="tb-interact" style="right:calc(26px + env(safe-area-inset-right));bottom:calc(126px + env(safe-area-inset-bottom));">EXIT</button>
             ` : `
-              <button class="touch-btn fire" id="tb-fire" style="right:calc(24px + env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));">FIRE</button>
-              <button class="touch-btn" id="tb-ads" style="right:calc(112px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));">ADS</button>
-              <button class="touch-btn" id="tb-jump" style="right:calc(28px + env(safe-area-inset-right));bottom:calc(184px + env(safe-area-inset-bottom));">JUMP</button>
-              <button class="touch-btn" id="tb-crouch" style="right:calc(94px + env(safe-area-inset-right));bottom:calc(208px + env(safe-area-inset-bottom));">CRCH</button>
-              <button class="touch-btn" id="tb-prone" style="right:calc(154px + env(safe-area-inset-right));bottom:calc(198px + env(safe-area-inset-bottom));">PRNE</button>
-              <button class="touch-btn" id="tb-reload" style="right:calc(112px + env(safe-area-inset-right));bottom:calc(82px + env(safe-area-inset-bottom));">RLD</button>
-              <button class="touch-btn pill" id="tb-interact" style="right:calc(28px + env(safe-area-inset-right));bottom:calc(246px + env(safe-area-inset-bottom));border-color:#fbbf24;color:#fde68a;">USE / E</button>
-              <button class="touch-btn pill ${snap.autoRunActive ? 'active' : ''}" id="tb-autorun" style="left:calc(26px + env(safe-area-inset-left));bottom:calc(162px + env(safe-area-inset-bottom));">RUN</button>
-              <button class="touch-btn pill" id="tb-grenade" style="right:calc(174px + env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));">GRN</button>
-              <button class="touch-btn pill" id="tb-heal" style="right:calc(174px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));">HEAL</button>
-              <button class="touch-btn pill" id="tb-w1" style="left:calc(50% - 70px);bottom:calc(18px + env(safe-area-inset-bottom));">1</button>
-              <button class="touch-btn pill" id="tb-w2" style="left:calc(50% - 24px);bottom:calc(18px + env(safe-area-inset-bottom));">2</button>
-              <button class="touch-btn pill" id="tb-w3" style="left:calc(50% + 22px);bottom:calc(18px + env(safe-area-inset-bottom));">3</button>
+              <button class="touch-btn fire" id="tb-fire" style="right:calc(16px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));">FIRE</button>
+              <button class="touch-btn" id="tb-ads" style="right:calc(90px + env(safe-area-inset-right));bottom:calc(28px + env(safe-area-inset-bottom));">ADS</button>
+              <button class="touch-btn" id="tb-jump" style="right:calc(20px + env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));">JUMP</button>
+              <button class="touch-btn" id="tb-crouch" style="right:calc(74px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom));">CRCH</button>
+              <button class="touch-btn" id="tb-prone" style="right:calc(126px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom));">PRNE</button>
+              <button class="touch-btn" id="tb-reload" style="right:calc(142px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));">RLD</button>
+              <button class="touch-btn pill" id="tb-interact" style="right:calc(16px + env(safe-area-inset-right));bottom:calc(144px + env(safe-area-inset-bottom));border-color:#fbbf24;color:#fde68a;">USE / E</button>
+              <button class="touch-btn pill ${snap.autoRunActive ? 'active' : ''}" id="tb-autorun" style="left:calc(22px + env(safe-area-inset-left));bottom:calc(122px + env(safe-area-inset-bottom));">RUN</button>
+              <button class="touch-btn pill" id="tb-grenade" style="left:calc(126px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));">GRN</button>
+              <button class="touch-btn pill" id="tb-heal" style="left:calc(126px + env(safe-area-inset-left));bottom:calc(62px + env(safe-area-inset-bottom));">HEAL</button>
             `}
-            <button class="touch-btn pill" id="tb-map" style="top:calc(14px + env(safe-area-inset-top));right:calc(112px + env(safe-area-inset-right));">MAP</button>
-            <button class="touch-btn pill" id="tb-inv" style="top:calc(14px + env(safe-area-inset-top));right:calc(172px + env(safe-area-inset-right));">BAG</button>
+            <button class="touch-btn pill" id="tb-map" style="top:calc(8px + env(safe-area-inset-top));right:calc(76px + env(safe-area-inset-right));">MAP</button>
+            <button class="touch-btn pill" id="tb-inv" style="top:calc(8px + env(safe-area-inset-top));right:calc(126px + env(safe-area-inset-right));">BAG</button>
           </div>
         ` : !snap.pointerLocked && !snap.touchActive && snap.phase !== 'countdown' ? `
           <div class="lock-banner" id="lock-resume">
@@ -3278,12 +3290,6 @@ export class GameUI {
     // Draw live minimap & optional full tactical map
     const mini = this.root.querySelector('#hud-minimap') as HTMLCanvasElement | null;
     if (mini) this.drawMap(mini, snap, true);
-
-    const vitals = this.root.querySelector('.vitals-panel') as HTMLElement | null;
-    if (vitals && snap.touchActive) {
-      vitals.style.marginBottom = '196px';
-      vitals.style.width = '210px';
-    }
 
     // Wire multi-touch joystick, camera look zone & action buttons (isolated pointer IDs for zero conflict!)
     if (snap.touchActive) {
